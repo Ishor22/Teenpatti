@@ -72,7 +72,7 @@ jobs:
           cp "$src" "$GITHUB_WORKSPACE/dist/TeenPatti-v1.0.0-test.apk"
           apk="$GITHUB_WORKSPACE/dist/TeenPatti-v1.0.0-test.apk"
           unzip -tq "$apk"
-          "$ANDROID_HOME"/build-tools/*/aapt dump badging "$apk" | tee "$GITHUB_WORKSPACE/dist/badging.txt" | head -5
+          "$ANDROID_HOME"/build-tools/*/aapt2 dump badging "$apk" | tee "$GITHUB_WORKSPACE/dist/badging.txt" | head -5
           grep -q "package: name='com.ishor22.teenpatti'" "$GITHUB_WORKSPACE/dist/badging.txt"
           grep -q "versionName='1.0.0'" "$GITHUB_WORKSPACE/dist/badging.txt"
           "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$apk" | head -3
