@@ -83,13 +83,16 @@ jobs:
           set -euo pipefail
           src=build/app/outputs/flutter-apk/app-debug.apk
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp "$src" "$GITHUB_WORKSPACE/dist/TeenPatti-v1.0.0-test.apk"
           apk="$GITHUB_WORKSPACE/dist/TeenPatti-v1.0.0-test.apk"
+          cp "$src" "$apk"
           unzip -tq "$apk"
-          "$ANDROID_HOME"/build-tools/*/aapt2 dump badging "$apk" | tee "$GITHUB_WORKSPACE/dist/badging.txt" | head -5
-          grep -q "package: name='com.ishor22.teenpatti'" "$GITHUB_WORKSPACE/dist/badging.txt"
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "Using build-tools: $bt"
+          "$bt/aapt2" dump badging "$apk" > "$GITHUB_WORKSPACE/dist/badging.txt"
+          head -3 "$GITHUB_WORKSPACE/dist/badging.txt"
+          grep -q "name='com.ishor22.teenpatti'" "$GITHUB_WORKSPACE/dist/badging.txt"
           grep -q "versionName='1.0.0'" "$GITHUB_WORKSPACE/dist/badging.txt"
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$apk" | head -3
+          "$bt/apksigner" verify --print-certs "$apk" | head -4
           sha256sum "$apk" | tee "$apk.sha256"
           ls -l "$apk"
       - uses: actions/upload-artifact@v4
