@@ -66,7 +66,6 @@ jobs:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_ALIAS_PASS: ${{ secrets.ANDROID_KEY_ALIAS_PASS }}
-          BUILD_NUMBER: ${{ github.run_number }}
         with:
           projectPath: unity/TeenPatti
           unityVersion: ${{ env.UNITY_VERSION }}
@@ -84,7 +83,6 @@ jobs:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_ALIAS_PASS: ${{ secrets.ANDROID_KEY_ALIAS_PASS }}
-          BUILD_NUMBER: ${{ github.run_number }}
         with:
           projectPath: unity/TeenPatti
           unityVersion: ${{ env.UNITY_VERSION }}
@@ -96,8 +94,8 @@ jobs:
         run: |
           set -euo pipefail
           ls -la unity/TeenPatti/Builds
-          apk=unity/TeenPatti/Builds/TeenPatti-1.0.0.apk
-          aab=unity/TeenPatti/Builds/TeenPatti-1.0.0.aab
+          apk=unity/TeenPatti/Builds/TeenPatti-v1.0.0.apk
+          aab=unity/TeenPatti/Builds/TeenPatti-v1.0.0.aab
           test -s "$apk"; test -s "$aab"
           unzip -tq "$apk"; unzip -tq "$aab"
           # The APK must contain a signing block (v2/v3 signatures) and the expected package name.
@@ -153,13 +151,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          gh release create "$tag" dist/TeenPatti-*.apk dist/TeenPatti-*.aab \
+          gh release create "$tag" dist/TeenPatti-v1.0.0.apk dist/TeenPatti-v1.0.0.aab \
             --title "Teen Patti ${tag#v}" --notes "APK SHA-256: ${{ steps.info.outputs.sha }}" || \
-          gh release upload "$tag" dist/TeenPatti-*.apk dist/TeenPatti-*.aab --clobber
+          gh release upload "$tag" dist/TeenPatti-v1.0.0.apk dist/TeenPatti-v1.0.0.aab --clobber
       - name: Write release.json for the website (only after the upload succeeded)
         run: |
           set -euo pipefail
-          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/TeenPatti-1.0.0.apk"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/TeenPatti-v1.0.0.apk"
           curl -fsIL "$url" >/dev/null   # the download must really exist before the site links to it
           python3 - "$url" "${{ steps.info.outputs.sha }}" "${{ steps.info.outputs.size }}" <<'PY'
           import json, sys, datetime

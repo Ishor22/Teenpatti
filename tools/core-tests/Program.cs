@@ -35,6 +35,7 @@ internal static class Program
         BotTests();
         HotspotTests();
         SnapshotTests();
+        PracticeTests();
 
         Console.WriteLine($"Passed: {_passed}  Failed: {_failed}");
         foreach (var f in _failures) Console.WriteLine("  FAIL: " + f);
@@ -540,6 +541,70 @@ internal static class Program
         Eq(3, snap.SeatOf("bot").CardCount, "bot card count shown");
         Eq(10L, snap.Boot, "boot carried over");
         Check(snap.AllowedActions.Count > 0 || t.Seats[t.TurnSeat].PlayerId != "me", "allowed actions consistent with turn");
+    }
+
+    private static void PracticeTests()
+    {
+        // Virtual chips: start, bet guard, persistence, reset.
+        var store = new MemoryKeyValueStore();
+        var chips = new PracticeChips(store);
+        Eq(PracticeChips.StartingBalance, chips.Balance, "fresh practice balance");
+        Check(chips.CanAfford(chips.Balance), "can bet full balance");
+        Check(!chips.CanAfford(chips.Balance + 1), "cannot bet more than balance");
+        ThrowsArg(() => chips.SetBalance(-1), "negative balance rejected");
+        chips.SetBalance(1234);
+        Eq(1234L, new PracticeChips(store).Balance, "balance persists");
+        chips.Reset();
+        Eq(PracticeChips.StartingBalance, chips.Balance, "reset restores starting chips");
+        Eq(PracticeChips.StartingBalance, new PracticeChips(store).Balance, "reset persists");
+
+        // A corrupt stored value falls back to the starting balance instead of crashing.
+        var bad = new MemoryKeyValueStore();
+        bad.SetLong(PracticeChips.BalanceKey, -50);
+        Eq(PracticeChips.StartingBalance, new PracticeChips(bad).Balance, "negative saved value ignored");
+
+        // Personalities: four distinct seats, and bots never choose illegal actions with any personality.
+        var opponents = BotPersonality.PracticeOpponents();
+        Eq(4, opponents.Length, "four computer opponents");
+        Eq(4, opponents.Select(o => o.Name).Distinct().Count(), "distinct names");
+        foreach (var personality in opponents)
+        {
+            for (int seed = 1; seed <= 150; seed++)
+            {
+                var t = new Table(new TableConfig { Boot = 10, MaxStake = 640 }, new SeededRandom(seed));
+                t.AddPlayer("me", "Me", 500);
+                t.AddPlayer("bot", personality.Name, 500, isBot: true);
+                t.StartRound();
+                var rng = new SeededRandom(seed * 13);
+                for (int step = 0; step < 60 && t.Phase == TablePhase.Playing; step++)
+                {
+                    var seat = t.Seats[t.TurnSeat];
+                    var view = t.ViewFor(seat.PlayerId);
+                    var action = BotStrategy.Choose(seat.Cards, seat.Seen, seat.Chips, view, () => rng.NextInt(1000) / 1000.0, personality);
+                    var res = t.ApplyAction(seat.PlayerId, action, $"{personality.Name}{seed}-{step}", t.Version);
+                    Check(res.Ok, $"{personality.Name} seed {seed}: illegal {action.Type} ({res.Error})");
+                    if (!seat.IsBot) { t.ApplyAction(seat.PlayerId, new GameAction(ActionType.Pack), "x" + step); }
+                    if (!res.Ok) break;
+                }
+            }
+        }
+
+        // Personalities differ: over many identical hands the bold bot plays Blind more often than the careful one.
+        int blindBold = 0, blindCareful = 0;
+        var bold = opponents[0]; var careful = opponents[1];
+        for (int i = 0; i < 2000; i++)
+        {
+            var cards = new List<Card> { C(9, 0), C(4, 1), C(2, 2) };
+            var t = new Table(new TableConfig { Boot = 10, MaxStake = 640 }, new SeededRandom(i + 1));
+            t.AddPlayer("a", "A", 1000); t.AddPlayer("b", "B", 1000);
+            t.StartRound();
+            var view = t.ViewFor("a");
+            var r1 = new SeededRandom(i * 7 + 3);
+            if (BotStrategy.Choose(cards, false, 1000, view, () => r1.NextInt(1000) / 1000.0, bold).Type == ActionType.Seen) blindBold++;
+            var r2 = new SeededRandom(i * 7 + 3);
+            if (BotStrategy.Choose(cards, false, 1000, view, () => r2.NextInt(1000) / 1000.0, careful).Type == ActionType.Seen) blindCareful++;
+        }
+        Check(blindCareful > blindBold, $"careful bot looks more often than bold bot ({blindCareful} vs {blindBold})");
     }
 
     private static void ThrowsArg(Action a, string message)

@@ -10,9 +10,11 @@ namespace UnityEngine
         public static Vector2 zero => new Vector2(0, 0); public static Vector2 one => new Vector2(1, 1);
         public static Vector2 operator +(Vector2 a, Vector2 b) => new Vector2(a.x + b.x, a.y + b.y);
         public static Vector2 operator -(Vector2 a, Vector2 b) => new Vector2(a.x - b.x, a.y - b.y);
-        public static Vector2 operator *(Vector2 a, float s) => new Vector2(a.x * s, a.y * s); }
-    public struct Vector3 { public float x, y, z; public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
+        public static Vector2 operator *(Vector2 a, float s) => new Vector2(a.x * s, a.y * s);
+        public static Vector2 Lerp(Vector2 a, Vector2 b, float t) => new Vector2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t); }
+    public struct Vector3 { public float x, y, z; public Vector3(float x) { this.x = x; y = x; z = x; } public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
         public static Vector3 one => new Vector3(1, 1, 1); public static Vector3 zero => new Vector3(0, 0, 0); }
+    public struct Quaternion { public static Quaternion Euler(float x, float y, float z) => new Quaternion(); }
     public struct Vector4 { public float x, y, z, w; public Vector4(float x, float y, float z, float w) { this.x = x; this.y = y; this.z = z; this.w = w; } }
     public struct Rect { public float x, y, width, height; public Rect(float x, float y, float w, float h) { this.x = x; this.y = y; width = w; height = h; } }
     public struct Color { public float r, g, b, a; public Color(float r, float g, float b, float a = 1f) { this.r = r; this.g = g; this.b = b; this.a = a; }
@@ -31,12 +33,14 @@ namespace UnityEngine
         public static float SmoothStep(float a, float b, float t) => a + (b - a) * t * t * (3 - 2 * t);
     }
     public static class Time { public static float unscaledTime => 0f; public static float unscaledDeltaTime => 0f; public static int frameCount => 0; }
+    public static class Vector2Ext { }
     public static class Debug { public static void LogException(Exception e) { } public static void Log(object o) { } }
     public static class Application { public static int targetFrameRate { get; set; } public static void OpenURL(string u) { } }
     public static class Input { public static bool multiTouchEnabled { get; set; } }
     public static class PlayerPrefs
     {
         public static string GetString(string k, string d) => d; public static void SetString(string k, string v) { }
+        public static bool HasKey(string k) => false; public static int GetInt(string k, int d) => d; public static void SetInt(string k, int v) { }
         public static void Save() { }
     }
     public enum TextureFormat { RGBA32 }
@@ -47,7 +51,7 @@ namespace UnityEngine
     public enum TextAnchor { UpperLeft, MiddleLeft, MiddleCenter }
     public enum FontStyle { Normal, Bold }
     public enum HorizontalWrapMode { Wrap }
-    public enum VerticalWrapMode { Truncate }
+    public enum VerticalWrapMode { Truncate, Overflow }
     public class Object
     {
         public static void Destroy(Object o) { }
@@ -72,9 +76,11 @@ namespace UnityEngine
     }
     public class AudioSource : Behaviour
     {
-        public bool playOnAwake { get; set; }
-        public void PlayOneShot(AudioClip c, float v) { }
+        public bool playOnAwake { get; set; } public bool loop { get; set; } public float volume { get; set; }
+        public AudioClip clip { get; set; } public bool isPlaying => false;
+        public void PlayOneShot(AudioClip c, float v) { } public void Play() { } public void Stop() { }
     }
+    public static class Handheld { public static void Vibrate() { } }
     public class WaitForSeconds { public WaitForSeconds(float s) { } }
     public class Behaviour : Component { }
     public class Component : Object
@@ -82,6 +88,7 @@ namespace UnityEngine
         public GameObject gameObject => null;
         public Transform transform => null;
         public T GetComponent<T>() where T : Component => null;
+        public T GetComponentInChildren<T>() where T : Component => null;
     }
     public class MonoBehaviour : Behaviour
     {
@@ -90,6 +97,7 @@ namespace UnityEngine
         protected virtual void OnEnable() { }
         protected virtual void OnDestroy() { }
         public Coroutine StartCoroutine(IEnumerator routine) => null;
+        public void Destroy(Object o) { }
         public new T GetComponent<T>() where T : Component => null;
     }
     public class Coroutine { }
@@ -115,6 +123,7 @@ namespace UnityEngine
         public Vector2 anchorMin { get; set; } public Vector2 anchorMax { get; set; }
         public Vector2 offsetMin { get; set; } public Vector2 offsetMax { get; set; }
         public Vector2 anchoredPosition { get; set; }
+        public Quaternion localRotation { get; set; }
     }
     public class Graphic : Component
     {
@@ -122,6 +131,7 @@ namespace UnityEngine
         public bool raycastTarget { get; set; }
         public RectTransform rectTransform => null;
     }
+    public static class ComponentExt { }
 }
 
 namespace UnityEngine.UI

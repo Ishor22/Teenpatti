@@ -28,13 +28,15 @@ export class PostgresWalletStore implements WalletStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // Lock the account first. Requests for the same user are serialised here, so the idempotency
+      // check below sees every committed entry before it decides.
+      const acc = await client.query('SELECT balance FROM accounts WHERE user_id = $1 FOR UPDATE', [input.userId]);
+      if (!acc.rows.length) throw new Error(`Unknown account ${input.userId}`);
       const existing = await client.query('SELECT * FROM ledger WHERE idempotency_key = $1', [input.key]);
       if (existing.rows.length) {
         await client.query('COMMIT');
         return toEntry(existing.rows[0]);
       }
-      const acc = await client.query('SELECT balance FROM accounts WHERE user_id = $1 FOR UPDATE', [input.userId]);
-      if (!acc.rows.length) throw new Error(`Unknown account ${input.userId}`);
       const balance = Number(acc.rows[0].balance);
       const after = balance + input.amount;
       if (after < 0) throw new InsufficientPointsError(input.userId, balance, -input.amount);
@@ -50,6 +52,11 @@ export class PostgresWalletStore implements WalletStore {
       return toEntry(inserted.rows[0]);
     } catch (err) {
       await client.query('ROLLBACK').catch(() => undefined);
+      // A concurrent request with the same key won the race: return its entry instead of failing.
+      if ((err as { code?: string }).code === '23505') {
+        const again = await this.pool.query('SELECT * FROM ledger WHERE idempotency_key = $1', [input.key]);
+        if (again.rows.length) return toEntry(again.rows[0]);
+      }
       throw err;
     } finally {
       client.release();

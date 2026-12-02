@@ -36,10 +36,12 @@ namespace TeenPatti.UI
             Application.targetFrameRate = 60;
             BuildCanvas();
             gameObject.AddComponent<MainThread>();
+            // Version 1.0 is fully offline: no network call happens at launch.
+            AppSettings.Load();
             SoundFx.Attach(this);
-            Api = new OnlineApi(new Uri(GameConfig.BackendBaseUrl));
+            MusicPlayer.Attach(this);
             _menu = MainMenu.Create(CanvasRoot, this);
-            _ = EnsureSessionAsync();
+            _menu.Refresh();
         }
 
         private void Update()

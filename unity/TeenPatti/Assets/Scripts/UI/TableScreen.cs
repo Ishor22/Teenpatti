@@ -35,6 +35,9 @@ namespace TeenPatti.UI
         private float _lastBackTap = -100f;
         private int _lastRoundShown = -1;
         private bool _dealing;
+        private readonly Dictionary<string, long> _lastContributed = new Dictionary<string, long>();
+        private bool _resultFlown;
+        private static readonly Vector2 PotAnchor = new Vector2(0.5f, 0.57f);
 
         public static TableScreen Create(Transform parent, ITableController controller)
         {
@@ -127,19 +130,36 @@ namespace TeenPatti.UI
         public void Render(TableSnapshot snap)
         {
             _snapshot = snap;
-            _pot.text = $"Pot {snap.Pot}";
+            _pot.text = $"Pot {snap.Pot}   Boot {snap.Boot}";
             _stake.text = snap.Phase == TablePhase.Playing
                 ? $"Stake {snap.Stake}  (max {snap.MaxStake})   {_controller.StatusLine}"
                 : _controller.StatusLine;
             _title.text = _controller.Title;
 
             int viewerSeat = ViewerSeatIndex(snap);
+            if (snap.Phase == TablePhase.Playing && snap.RoundNumber != _lastRoundShown) _lastContributed.Clear();
             foreach (var seat in _seats) seat.Hide();
             foreach (var s in snap.Seats)
             {
-                int slot = viewerSeat < 0 ? s.Index : Mod(s.Index - viewerSeat, 5);
+                int slot = SlotOf(s.Index, viewerSeat);
                 bool isTurn = snap.Phase == TablePhase.Playing && snap.TurnSeat == s.Index;
                 _seats[slot].Show(s, isTurn);
+
+                // New money in front of a player flies from their seat into the pot.
+                _lastContributed.TryGetValue(s.PlayerId, out long before);
+                if (s.Contributed > before) SpawnChip(SlotAnchors[slot], PotAnchor, 0.35f);
+                _lastContributed[s.PlayerId] = s.Contributed;
+            }
+            if (snap.Phase == TablePhase.Playing && snap.RoundNumber != _lastRoundShown) _resultFlown = false;
+            if (snap.Phase == TablePhase.RoundOver && snap.LastResult != null && !_resultFlown)
+            {
+                _resultFlown = true;
+                foreach (var w in snap.LastResult.Winners)
+                {
+                    var target = snap.Seats.Find(x => x.Index == w.Seat);
+                    if (target == null) continue;
+                    SpawnChip(PotAnchor, SlotAnchors[SlotOf(w.Seat, viewerSeat)], 0.6f);
+                }
             }
 
             bool myTurn = snap.Phase == TablePhase.Playing && viewerSeat >= 0 && snap.TurnSeat == viewerSeat;
@@ -151,24 +171,38 @@ namespace TeenPatti.UI
                 _lastRoundShown = snap.RoundNumber;
                 StartCoroutine(DealAnimation());
             }
-            if (snap.Phase == TablePhase.RoundOver && snap.LastResult != null) ShowResult(snap);
 
             foreach (var kv in _actionButtons) Ui.SetInteractable(kv.Value, snap.AllowedActions.Contains(kv.Key));
             if (!snap.AllowedActions.Contains(ActionType.Raise)) _raisePanel.gameObject.SetActive(false);
         }
 
-        private void ShowResult(TableSnapshot snap)
+        private static int Mod(int a, int n) => ((a % n) + n) % n;
+
+        /// <summary>Visual slot 0 is the viewer (bottom); the others follow clockwise.</summary>
+        private static int SlotOf(int seatIndex, int viewerSeat) => viewerSeat < 0 ? seatIndex : Mod(seatIndex - viewerSeat, 5);
+
+        /// <summary>A small gold chip that glides from one anchor point to another, then disappears.</summary>
+        private void SpawnChip(Vector2 from, Vector2 to, float seconds)
         {
-            var names = new List<string>();
-            foreach (var w in snap.LastResult.Winners)
-            {
-                var seat = snap.Seats.Find(x => x.Index == w.Seat);
-                names.Add($"{(seat != null ? seat.DisplayName : "Player")} wins {w.Share}");
-            }
-            if (names.Count > 0) Toast(string.Join(", ", names));
+            var chip = Ui.Box(_root, "FlyingChip", Ui.Gold, from - new Vector2(0.02f, 0.02f), from + new Vector2(0.02f, 0.02f), ProceduralArt.Circle(Ui.Gold));
+            chip.raycastTarget = false;
+            StartCoroutine(MoveChip(chip.rectTransform, from, to, seconds));
         }
 
-        private static int Mod(int a, int n) => ((a % n) + n) % n;
+        private IEnumerator MoveChip(RectTransform rect, Vector2 from, Vector2 to, float seconds)
+        {
+            float t = 0f;
+            while (t < 1f && rect != null)
+            {
+                t += Time.unscaledDeltaTime / seconds;
+                float e = Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, t));
+                Vector2 p = Vector2.Lerp(from, to, e);
+                rect.anchorMin = p - new Vector2(0.02f, 0.02f);
+                rect.anchorMax = p + new Vector2(0.02f, 0.02f);
+                yield return null;
+            }
+            if (rect != null) Destroy(rect.gameObject);
+        }
 
         /// <summary>Your seat index, or -1 when you are only watching.</summary>
         private static int ViewerSeatIndex(TableSnapshot snap)
