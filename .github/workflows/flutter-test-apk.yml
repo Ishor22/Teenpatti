@@ -62,8 +62,22 @@ jobs:
         continue-on-error: true
         run: yes | flutter doctor --android-licenses > /dev/null 2>&1 || true
       - run: flutter pub get
-      - name: Build debug APK (automatic debug signing)
-        run: flutter build apk --debug
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('app/android/**/*.gradle*', 'app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Build debug APK (automatic debug signing; retried because Maven Central rate-limits shared runners)
+        run: |
+          for attempt in 1 2 3 4; do
+            if flutter build apk --debug; then exit 0; fi
+            echo "Build attempt $attempt failed; waiting before retry"
+            sleep $((attempt * 60))
+          done
+          exit 1
       - name: Name and verify the APK
         run: |
           set -euo pipefail
