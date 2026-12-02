@@ -53,14 +53,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - name: Accept Android licences
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+        continue-on-error: true
+        run: yes | flutter doctor --android-licenses > /dev/null 2>&1 || true
       - run: flutter pub get
       - name: Build debug APK (automatic debug signing)
         run: flutter build apk --debug
