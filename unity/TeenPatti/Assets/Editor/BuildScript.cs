@@ -35,6 +35,56 @@ namespace TeenPatti.Editor
         public const string ProductVersion = "1.0.0";
         private const string Scene = "Assets/Scenes/Bootstrap.unity";
 
+        /// <summary>
+        /// Installable TEST APK: Development build, Unity's automatic debug signing, no custom keystore.
+        /// Output: Builds/TeenPatti-v1.0.0-test.apk. Not for store publishing.
+        /// </summary>
+        public static void BuildTestApk()
+        {
+            ConfigureCommon(versionCode: 1);
+            PlayerSettings.Android.useCustomKeystore = false;
+            EditorUserBuildSettings.buildAppBundle = false;
+            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+            string outDir = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Builds");
+            Directory.CreateDirectory(outDir);
+            string output = Path.Combine(outDir, $"TeenPatti-v{ProductVersion}-test.apk");
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { Scene },
+                locationPathName = output,
+                target = BuildTarget.Android,
+                options = BuildOptions.Development,
+            };
+            BuildReport report = BuildPipeline.BuildPlayer(options);
+            if (report.summary.result != BuildResult.Succeeded)
+                Fail($"Test build failed: {report.summary.result}, errors: {report.summary.totalErrors}");
+            WriteBuildInfo(output, 1, "apk");
+            Debug.Log("Built " + output);
+            EditorApplication.Exit(0);
+        }
+
+        /// <summary>Shared player settings for every Android build.</summary>
+        private static void ConfigureCommon(int versionCode)
+        {
+            PlayerSettings.productName = "Teen Patti";
+            PlayerSettings.companyName = "Ishor22";
+            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, PackageName);
+            PlayerSettings.bundleVersion = ProductVersion;
+            PlayerSettings.Android.bundleVersionCode = versionCode;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+            PlayerSettings.allowedAutorotateToPortrait = true;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = false;
+            PlayerSettings.allowedAutorotateToLandscapeRight = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
+            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel35;
+            PlayerSettings.Android.forceInternetPermission = false;
+            PlayerSettings.Android.forceSDCardPermission = false;
+            ApplyIcon();
+        }
+
         [MenuItem("Teen Patti/Build/Android APK")]
         public static void BuildApk() => Build(appBundle: false);
 

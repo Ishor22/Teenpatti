@@ -1,0 +1,98 @@
+name: Android test build
+
+# Builds an installable TEST APK (Unity Development build, automatic debug signing, no custom keystore).
+# Trigger manually. Requires only the Unity licence secrets; no Android signing secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      publish_prerelease:
+        description: "Also publish the APK as a GitHub prerelease"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build TEST APK with Unity 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      UNITY_VERSION: 6000.0.23f1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the Unity licence secret is present
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          if [ -z "$UNITY_LICENSE" ] && { [ -z "$UNITY_EMAIL" ] || [ -z "$UNITY_PASSWORD" ]; }; then
+            echo "::error::Unity is not licensed in CI. Add the secret UNITY_LICENSE (or UNITY_EMAIL and UNITY_PASSWORD)."
+            exit 1
+          fi
+
+      - name: Unity EditMode tests
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity/TeenPatti
+          unityVersion: ${{ env.UNITY_VERSION }}
+          testMode: EditMode
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build test APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity/TeenPatti
+          unityVersion: ${{ env.UNITY_VERSION }}
+          targetPlatform: Android
+          buildMethod: TeenPatti.Editor.BuildScript.BuildTestApk
+          versioning: None
+
+      - name: Verify the APK is a real Android package
+        run: |
+          set -euo pipefail
+          apk=unity/TeenPatti/Builds/TeenPatti-v1.0.0-test.apk
+          test -s "$apk"
+          unzip -tq "$apk"
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          names = z.namelist()
+          assert "AndroidManifest.xml" in names, "manifest missing"
+          assert any(n.startswith("META-INF/") and n.endswith((".RSA", ".DSA", ".EC")) for n in names) or any(n.endswith(".SF") for n in names), "APK is not signed"
+          print("entries:", len(names))
+          PY
+          sha256sum "$apk" | tee "$apk.sha256"
+          ls -l "$apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeenPatti-v1.0.0-test
+          path: |
+            unity/TeenPatti/Builds/TeenPatti-v1.0.0-test.apk
+            unity/TeenPatti/Builds/TeenPatti-v1.0.0-test.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish prerelease (only when requested)
+        if: ${{ inputs.publish_prerelease }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=unity/TeenPatti/Builds/TeenPatti-v1.0.0-test.apk
+          gh release create v1.0.0-test "$apk" --prerelease \
+            --title "Teen Patti 1.0.0 test build" \
+            --notes "Debug test APK for personal testing. Not for store publishing. SHA-256: $(cut -d' ' -f1 "$apk.sha256")" \
+            || gh release upload v1.0.0-test "$apk" --clobber
