@@ -1,0 +1,13 @@
+{
+  "name": "TeenPatti.Online",
+  "rootNamespace": "TeenPatti.Online",
+  "references": ["Unity.Nuget.Newtonsoft-Json"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}

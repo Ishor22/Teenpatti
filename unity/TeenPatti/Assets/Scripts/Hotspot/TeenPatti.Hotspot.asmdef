@@ -1,0 +1,13 @@
+{
+  "name": "TeenPatti.Hotspot",
+  "rootNamespace": "TeenPatti.Hotspot",
+  "references": ["TeenPatti.Core"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}
