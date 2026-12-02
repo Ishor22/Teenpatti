@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120" role="img" aria-labelledby="t">
+  <title id="t">Teen Patti logo</title>
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe27a"/>
+      <stop offset="1" stop-color="#d9911f"/>
+    </linearGradient>
+  </defs>
+  <!-- Original mark: three fanned playing cards with a gold wordmark. -->
+  <g transform="translate(20 14)">
+    <rect x="0" y="18" width="44" height="66" rx="7" fill="#fff" transform="rotate(-18 22 51)"/>
+    <rect x="16" y="6" width="44" height="66" rx="7" fill="#fff"/>
+    <rect x="32" y="18" width="44" height="66" rx="7" fill="#fff" transform="rotate(18 54 51)"/>
+    <text x="38" y="48" font-family="Georgia, serif" font-size="30" font-weight="700" fill="#b0141c" text-anchor="middle">&#9824;</text>
+    <text x="38" y="68" font-family="Georgia, serif" font-size="14" font-weight="700" fill="#b0141c" text-anchor="middle">A</text>
+  </g>
+  <text x="122" y="58" font-family="Georgia, 'Times New Roman', serif" font-size="34" font-weight="800" fill="url(#gold)">TEEN PATTI</text>
+  <text x="124" y="84" font-family="Arial, Helvetica, sans-serif" font-size="13" letter-spacing="4" fill="#f5e6c8">THREE CARDS · ONE TABLE</text>
+</svg>
