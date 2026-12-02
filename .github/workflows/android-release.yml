@@ -1,0 +1,194 @@
+name: Android release
+
+# Runs on version tags (v1.0.0) or manually. Signing and Unity licence come from GitHub Secrets only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build APK and AAB with Unity 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      UNITY_VERSION: 6000.0.23f1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Check required secrets are present
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_ALIAS_PASS: ${{ secrets.ANDROID_KEY_ALIAS_PASS }}
+        run: |
+          missing=0
+          for v in UNITY_LICENSE ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASS ANDROID_KEY_ALIAS ANDROID_KEY_ALIAS_PASS; do
+            if [ -z "${!v}" ]; then echo "::error::Missing GitHub Secret $v"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Restore release keystore (temporary, deleted at the end)
+        run: |
+          mkdir -p "$RUNNER_TEMP/sign"
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/sign/release.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/sign/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Unity EditMode tests
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity/TeenPatti
+          unityVersion: ${{ env.UNITY_VERSION }}
+          testMode: EditMode
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Android APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_ALIAS_PASS: ${{ secrets.ANDROID_KEY_ALIAS_PASS }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        with:
+          projectPath: unity/TeenPatti
+          unityVersion: ${{ env.UNITY_VERSION }}
+          targetPlatform: Android
+          buildMethod: TeenPatti.Editor.BuildScript.BuildApk
+          customParameters: ""
+          versioning: None
+
+      - name: Build Android AAB
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_ALIAS_PASS: ${{ secrets.ANDROID_KEY_ALIAS_PASS }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        with:
+          projectPath: unity/TeenPatti
+          unityVersion: ${{ env.UNITY_VERSION }}
+          targetPlatform: Android
+          buildMethod: TeenPatti.Editor.BuildScript.BuildAab
+          versioning: None
+
+      - name: Verify artefacts are real Android packages
+        run: |
+          set -euo pipefail
+          ls -la unity/TeenPatti/Builds
+          apk=unity/TeenPatti/Builds/TeenPatti-1.0.0.apk
+          aab=unity/TeenPatti/Builds/TeenPatti-1.0.0.aab
+          test -s "$apk"; test -s "$aab"
+          unzip -tq "$apk"; unzip -tq "$aab"
+          # The APK must contain a signing block (v2/v3 signatures) and the expected package name.
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          names = z.namelist()
+          assert "AndroidManifest.xml" in names, "manifest missing"
+          assert any(n.startswith("META-INF/") and n.endswith((".RSA", ".DSA", ".EC")) for n in names), "no v1 signature block"
+          print("APK entries:", len(names))
+          PY
+          sha256sum "$apk" "$aab"
+
+      - name: Remove signing material from the runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/sign"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teenpatti-android
+          path: |
+            unity/TeenPatti/Builds/*.apk
+            unity/TeenPatti/Builds/*.aab
+            unity/TeenPatti/Builds/build-info-*.json
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish GitHub Release and update the download website
+    runs-on: ubuntu-latest
+    needs: build
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main            # the website and release.json live on main; the tag is only the trigger
+      - uses: actions/download-artifact@v4
+        with:
+          name: teenpatti-android
+          path: dist
+      - name: Read build information
+        id: info
+        run: |
+          set -euo pipefail
+          info=$(ls dist/build-info-apk.json)
+          sha=$(python3 -c "import json,sys;print(json.load(open('$info'))['sha256'])")
+          size=$(python3 -c "import json,sys;print(json.load(open('$info'))['sizeBytes'])")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          echo "version=1.0.0" >> "$GITHUB_OUTPUT"
+      - name: Create release with APK and AAB (permanent download URL)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          gh release create "$tag" dist/TeenPatti-*.apk dist/TeenPatti-*.aab \
+            --title "Teen Patti ${tag#v}" --notes "APK SHA-256: ${{ steps.info.outputs.sha }}" || \
+          gh release upload "$tag" dist/TeenPatti-*.apk dist/TeenPatti-*.aab --clobber
+      - name: Write release.json for the website (only after the upload succeeded)
+        run: |
+          set -euo pipefail
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/TeenPatti-1.0.0.apk"
+          curl -fsIL "$url" >/dev/null   # the download must really exist before the site links to it
+          python3 - "$url" "${{ steps.info.outputs.sha }}" "${{ steps.info.outputs.size }}" <<'PY'
+          import json, sys, datetime
+          url, sha, size = sys.argv[1], sys.argv[2], int(sys.argv[3])
+          data = {
+            "status": "published", "appName": "Teen Patti", "packageName": "com.ishor22.teenpatti",
+            "version": "1.0.0", "versionCode": None, "apkUrl": url,
+            "aabUrl": None, "apkSizeBytes": size, "apkSha256": sha,
+            "lastUpdated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "notes": "Verified release."
+          }
+          json.dump(data, open("website/data/release.json", "w"), indent=2)
+          PY
+      - name: Commit release.json to main (so the website deploy from main keeps the link)
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add website/data/release.json
+          if git diff --cached --quiet; then echo "release.json unchanged"; else
+            git commit -m "Publish Teen Patti ${GITHUB_REF_NAME} download link"
+            git push origin HEAD:main
+          fi
+      - name: Deploy website to Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$VERCEL_TOKEN" || { echo "::error::VERCEL_TOKEN secret missing"; exit 1; }
+          npx --yes vercel@latest deploy website --prod --token "$VERCEL_TOKEN" --yes

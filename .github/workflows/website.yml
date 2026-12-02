@@ -1,0 +1,28 @@
+name: Website
+
+# Deploys the static download site when it changes on main (release.json is written by the release workflow).
+on:
+  push:
+    branches: [main]
+    paths: ["website/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release.json
+        run: python3 -c "import json;d=json.load(open('website/data/release.json'));assert d['status'] in ('published','not_published')"
+      - name: Deploy to Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          test -n "$VERCEL_TOKEN" || { echo "::error::VERCEL_TOKEN secret missing"; exit 1; }
+          npx --yes vercel@latest deploy website --prod --token "$VERCEL_TOKEN" --yes
