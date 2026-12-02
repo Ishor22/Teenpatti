@@ -34,6 +34,7 @@ internal static class Program
         ConservationTests();
         BotTests();
         HotspotTests();
+        SnapshotTests();
 
         Console.WriteLine($"Passed: {_passed}  Failed: {_failed}");
         foreach (var f in _failures) Console.WriteLine("  FAIL: " + f);
@@ -526,6 +527,20 @@ internal static class Program
     }
 
     private static string c1Token(TeenPatti.Hotspot.HotspotClient c) => c.Token;
+
+    private static void SnapshotTests()
+    {
+        var t = new Table(new TableConfig { Boot = 10, MaxStake = 640 }, new SeededRandom(21));
+        t.AddPlayer("me", "Me", 1000);
+        t.AddPlayer("bot", "Bot", 1000, isBot: true);
+        t.StartRound();
+        var snap = TableSnapshotBuilder.From(t.ViewFor("me"), "me");
+        Eq(2, snap.Seats.Count, "snapshot has both seats");
+        Eq(null, snap.SeatOf("bot").Cards, "bot cards hidden from me in snapshot");
+        Eq(3, snap.SeatOf("bot").CardCount, "bot card count shown");
+        Eq(10L, snap.Boot, "boot carried over");
+        Check(snap.AllowedActions.Count > 0 || t.Seats[t.TurnSeat].PlayerId != "me", "allowed actions consistent with turn");
+    }
 
     private static void ThrowsArg(Action a, string message)
     {

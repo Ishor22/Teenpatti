@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
+using TeenPatti.Core;
 using TeenPatti.Online;
 
 // Run against a live backend: BACKEND_URL=http://127.0.0.1:8099 dotnet run
@@ -55,6 +56,13 @@ internal static class Program
             Check(!botCardsLeaked, "bot cards are not sent to the human");
             long balanceAfterBuyIn = await api.GetBalanceAsync(guest.Token);
             Check(balanceAfterBuyIn == guest.StartingPoints - 1000, "buy-in debited from the main wallet once");
+
+            var snap = OnlineSnapshotParser.Parse((JObject)match["view"], guest.UserId);
+            Check(snap.Phase == TablePhase.Playing, "parser: phase playing");
+            Check(snap.Seats.Count == 2 && snap.Seats.Count(x => x.IsBot) == 1, "parser: two seats, one bot");
+            Check(snap.SeatOf(guest.UserId)?.Cards == null || snap.SeatOf(guest.UserId).Seen, "parser: own cards only when seen");
+            Check(snap.Seats.Where(x => x.IsBot).All(x => x.Cards == null), "parser: bot cards never present");
+            Check(snap.Pot > 0 && snap.Boot == 10, "parser: pot and boot parsed");
 
             var matchId = (string)match["matchId"];
             var view = match["view"];

@@ -51,8 +51,17 @@ namespace TeenPatti.Hotspot
         }
 
         /// <summary>Connects and sends JOIN. Returns false and sets LastError on failure (no silent "connected" state).</summary>
+        public string LastHost { get; private set; }
+        public int LastPort { get; private set; }
+        public string LastCode { get; private set; }
+        public string LastName { get; private set; }
+
         public bool Connect(string hostAddress, int port, string roomCode, string displayName, int timeoutMs = 5000)
         {
+            LastHost = hostAddress;
+            LastPort = port;
+            LastCode = roomCode;
+            LastName = displayName;
             State = ClientConnectionState.Connecting;
             LastError = null;
             try

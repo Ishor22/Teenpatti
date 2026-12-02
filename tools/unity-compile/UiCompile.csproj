@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Type-checks the Unity UI and online/hotspot code against compile-only Unity stubs. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS0414;CS0169;CS0649;CS0219;CS8632</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="UnityStubs.cs" />
+    <Compile Include="../../unity/TeenPatti/Assets/Scripts/Core/**/*.cs" />
+    <Compile Include="../../unity/TeenPatti/Assets/Scripts/Hotspot/**/*.cs" />
+    <Compile Include="../../unity/TeenPatti/Assets/Scripts/Online/**/*.cs" />
+    <Compile Include="../../unity/TeenPatti/Assets/Scripts/UI/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+{
+  "name": "TeenPatti.UI",
+  "rootNamespace": "TeenPatti.UI",
+  "references": ["TeenPatti.Core", "TeenPatti.Hotspot", "TeenPatti.Online", "Unity.Nuget.Newtonsoft-Json", "Unity.UI", "Unity.InputSystem"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -139,6 +139,12 @@ namespace TeenPatti.Hotspot
             }
         }
 
+        /// <summary>The table as one seat sees it. Used by the host's own screen. Never includes hidden cards.</summary>
+        public TableView ViewFor(string playerId)
+        {
+            lock (_lock) return _table.ViewFor(playerId);
+        }
+
         public int SeatedCount { get { lock (_lock) return _table.SeatedCount(); } }
         public TablePhase Phase { get { lock (_lock) return _table.Phase; } }
         public int Version { get { lock (_lock) return _table.Version; } }

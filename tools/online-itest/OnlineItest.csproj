@@ -9,6 +9,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../unity/TeenPatti/Assets/Scripts/Core/**/*.cs" />
     <Compile Include="../../unity/TeenPatti/Assets/Scripts/Online/*.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
