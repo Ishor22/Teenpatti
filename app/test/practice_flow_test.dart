@@ -2,7 +2,6 @@ import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:teenpatti/core/cards.dart';
 import 'package:teenpatti/core/practice_chips.dart';
 import 'package:teenpatti/core/table.dart';
 import 'package:teenpatti/game/practice_controller.dart';

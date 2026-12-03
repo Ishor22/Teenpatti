@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart' hide Card, Table;
 
 /// Colours and text styles. Original palette: deep red felt, gold trim, dark plum background.
 class TpColors {
@@ -23,8 +23,9 @@ ThemeData teenPattiTheme() {
   final base = ThemeData.dark(useMaterial3: true);
   return base.copyWith(
     scaffoldBackgroundColor: TpColors.background,
+    // Roboto is the Android default; naming it keeps the look identical in tests and on every device.
+    textTheme: base.textTheme.apply(fontFamily: 'Roboto', bodyColor: TpColors.text, displayColor: TpColors.text),
     colorScheme: base.colorScheme.copyWith(primary: TpColors.gold, secondary: TpColors.gold),
-    textTheme: base.textTheme.apply(bodyColor: TpColors.text, displayColor: TpColors.text),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size.fromHeight(54),

@@ -54,6 +54,10 @@ class PracticeController extends ChangeNotifier {
   final List<BotPersonality> _opponents = BotPersonality.practiceOpponents;
 
   Table? table;
+  /// Latest action shown beside each player this round (for example "BLIND", "RAISE 40", "PACKED").
+  final Map<String, String> actionLabels = {};
+  /// Seat index of the round winner once a round has finished, otherwise null.
+  int? winningSeatIndex;
   PracticeStage stage = PracticeStage.finished;
   RoundSummary? summary;
   String? notice;
@@ -90,10 +94,20 @@ class PracticeController extends ChangeNotifier {
   void _deal() {
     final t = table;
     if (t == null || _disposed) return;
+    actionLabels.clear();
+    winningSeatIndex = null;
     t.startRound();
     stage = PracticeStage.playing;
     onRoundDealt?.call();
     _afterChange();
+  }
+
+  void _setLabel(String playerId, String? label) {
+    if (label == null) {
+      actionLabels.remove(playerId);
+    } else {
+      actionLabels[playerId] = label;
+    }
   }
 
   void _afterChange() {
@@ -123,9 +137,13 @@ class PracticeController extends ChangeNotifier {
       random: () => _random.nextDouble(),
       personality: personality,
     );
+    final wasSeen = seat.seen;
     final res = t.applyAction(seat.playerId, action, 'bot-${t.version}-${_random.nextInt(1 << 30)}', expectedVersion: t.version);
     if (!res.ok) {
       t.applyAction(seat.playerId, const GameAction(ActionType.pack), 'fallback-${t.version}-${_random.nextInt(1 << 30)}');
+      _setLabel(seat.playerId, actionLabel(ActionType.pack, seen: wasSeen));
+    } else {
+      _setLabel(seat.playerId, actionLabel(action.type, seen: wasSeen, amount: action.amount));
     }
     _afterChange();
   }
@@ -139,6 +157,7 @@ class PracticeController extends ChangeNotifier {
     final net = (youWinner?.share ?? 0) - (you?.contributed ?? 0);
 
     final winnerRecord = last.winners.isNotEmpty ? last.winners.first : null;
+    winningSeatIndex = winnerRecord?.seat;
     final winnerSeat = winnerRecord != null ? t.seats[winnerRecord.seat] : null;
     final revealed = winnerSeat == null
         ? null
@@ -200,8 +219,10 @@ class PracticeController extends ChangeNotifier {
     final you = t.seatOf(youId);
     if (you == null || t.turnSeat != you.index) return 'Wait for your turn.';
     if (type == ActionType.raise && amount > you.chips) return 'Not enough chips for that raise.';
+    final wasSeen = you.seen;
     final res = t.applyAction(youId, GameAction(type, amount), 'you-${t.version}-${_random.nextInt(1 << 30)}', expectedVersion: t.version);
     if (!res.ok) return 'That move is not allowed right now.';
+    _setLabel(youId, actionLabel(type, seen: wasSeen, amount: amount));
     _afterChange();
     return null;
   }
@@ -241,6 +262,16 @@ class GameConfig {
   static const int boot = 10;
   static const int maxStake = 640;
 }
+
+/// Text shown beside a player after an action.
+/// Null for Seen: looking at your cards is shown by the Blind/Seen badge, not as an action.
+String? actionLabel(ActionType type, {required bool seen, int amount = 0}) => switch (type) {
+      ActionType.seen => null,
+      ActionType.chaal => 'CHAAL',
+      ActionType.raise => 'RAISE $amount',
+      ActionType.pack => 'PACKED',
+      ActionType.show => 'SHOW',
+    };
 
 /// Short text for the winning hand, for example "Pair of Kings" or "Trail of Sevens".
 String describeHand(List<Card> cards) {

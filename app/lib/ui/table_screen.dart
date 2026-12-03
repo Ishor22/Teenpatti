@@ -1,16 +1,20 @@
 import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:flutter/material.dart' hide Card, Table;
+import 'package:material_ui/material_ui.dart' hide Card, Table;
 
 import '../core/cards.dart';
 import '../core/table.dart';
 import '../game/practice_controller.dart';
 import '../settings.dart';
+import 'playing_card.dart';
 import 'settings_screen.dart';
+import 'table_metrics.dart';
+import 'table_painters.dart';
 import 'theme.dart';
-import 'widgets.dart';
 
-/// Offline practice table: five seats (you at the bottom), pot and boot, actions and Game Result.
+/// Offline practice table in landscape: oval table, five seats (you at the bottom centre),
+/// pot and boot in the middle, a horizontal action bar, and the Raise and Game Result panels.
 class TableScreen extends StatefulWidget {
   const TableScreen({super.key, required this.controller, required this.settings});
   final PracticeController controller;
@@ -19,16 +23,6 @@ class TableScreen extends StatefulWidget {
   @override
   State<TableScreen> createState() => _TableScreenState();
 }
-
-/// Fractions of the table area for visual slots, clockwise from the bottom: you, left, top-left, top-right, right.
-const List<Offset> _slotCentres = [
-  Offset(0.50, 0.80),
-  Offset(0.10, 0.50),
-  Offset(0.25, 0.19),
-  Offset(0.75, 0.19),
-  Offset(0.90, 0.50),
-];
-const Offset _potCentre = Offset(0.5, 0.47);
 
 class _Flight {
   _Flight(this.id, this.from, this.to, this.isWin);
@@ -39,95 +33,105 @@ class _Flight {
 }
 
 class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin {
-  int _nextFlightId = 0;
+  PracticeController get c => widget.controller;
+
+  int _nextId = 0;
   final List<_Flight> _flights = [];
   final Map<String, int> _lastContributed = {};
-  int _dealRound = -1;
-  bool _cardsVisible = false;
-  Timer? _dealTimer;
-  bool _leaving = false;
+  int _dealtRound = -1;
+  bool _raiseOpen = false;
+  bool _confetti = false;
   bool _flownResult = false;
-
-  PracticeController get c => widget.controller;
+  bool _leaving = false;
+  Timer? _confettiTimer;
+  late final AnimationController _pulse =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+  late final AnimationController _burst =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  TableMetrics? _metrics;
 
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onChanged);
-    widget.controller.onRoundDealt = () => widget.settings.play(Sfx.deal);
-    widget.controller.start();
+    c.addListener(_onChanged);
+    c.onRoundDealt = () => widget.settings.play(Sfx.deal);
+    c.onPlayerWon = () {
+      widget.settings.haptic(strong: true);
+      widget.settings.play(Sfx.win);
+    };
     widget.settings.startMusic();
+    unawaited(lockLandscape());
+    // Start after the first frame, so listeners never rebuild the screen while it is still being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) c.start();
+    });
   }
 
   @override
   void dispose() {
-    _dealTimer?.cancel();
-    widget.controller.removeListener(_onChanged);
-    widget.controller.onRoundDealt = null;
+    _confettiTimer?.cancel();
+    _pulse.dispose();
+    _burst.dispose();
+    c.removeListener(_onChanged);
+    c.onRoundDealt = null;
+    c.onPlayerWon = null;
     super.dispose();
   }
 
+  // ---------- state changes ----------
+
   void _onChanged() {
     final t = c.table;
-    if (t == null) {
-      if (mounted) setState(() {});
-      return;
-    }
-    if (t.phase == TablePhase.playing && t.roundNumber != _dealRound) {
-      _dealRound = t.roundNumber;
+    if (t != null && t.phase == TablePhase.playing && t.roundNumber != _dealtRound) {
+      _dealtRound = t.roundNumber;
       _lastContributed.clear();
       _flownResult = false;
-      _cardsVisible = false;
-      _dealTimer?.cancel();
-      _dealTimer = Timer(const Duration(milliseconds: 150), () {
-        if (mounted) setState(() => _cardsVisible = true);
-      });
+      _raiseOpen = false;
     }
-    // Chips flying from a player into the pot whenever their contribution grows.
-    final size = _lastSize;
-    if (size != null && t.phase == TablePhase.playing) {
-      for (final s in t.seats.whereType<Seat>()) {
-        final before = _lastContributed[s.playerId] ?? 0;
-        if (s.contributed > before) {
-          _spawn(_centreOf(s.index, size), _potPx(size), false);
+    final m = _metrics;
+    if (t != null && m != null) {
+      if (t.phase == TablePhase.playing) {
+        for (final seat in t.seats.whereType<Seat>()) {
+          final before = _lastContributed[seat.playerId] ?? 0;
+          if (seat.contributed > before) _spawnFlight(m.seatCentre(_slotOf(seat.index)), m.potCentre, false);
+          _lastContributed[seat.playerId] = seat.contributed;
         }
-        _lastContributed[s.playerId] = s.contributed;
       }
-    }
-    if (t.phase == TablePhase.roundOver && t.lastResult != null && !_flownResult && size != null) {
-      _flownResult = true;
-      for (final w in t.lastResult!.winners) {
-        _spawn(_potPx(size), _centreOf(w.seat, size), true);
+      if (t.phase == TablePhase.roundOver && t.lastResult != null && !_flownResult) {
+        _flownResult = true;
+        for (final w in t.lastResult!.winners) {
+          _spawnFlight(m.potCentre, m.seatCentre(_slotOf(w.seat)), true);
+        }
+        final human = t.seatOf(PracticeController.youId);
+        if (human != null && t.lastResult!.winners.any((w) => w.seat == human.index)) {
+          _startConfetti();
+        }
       }
-      widget.settings.haptic(strong: true);
-      widget.settings.play(Sfx.win);
-    }
-    if (t.phase == TablePhase.playing && t.turnSeat == t.seatOf(PracticeController.youId)?.index) {
-      widget.settings.play(Sfx.turn);
     }
     if (mounted) setState(() {});
   }
 
-  Size? _lastSize;
+  void _startConfetti() {
+    _confettiTimer?.cancel();
+    setState(() => _confetti = true);
+    _burst.forward(from: 0);
+    _confettiTimer = Timer(const Duration(milliseconds: 2400), () {
+      if (mounted) setState(() => _confetti = false);
+    });
+  }
 
+  void _spawnFlight(Offset from, Offset to, bool isWin) {
+    _flights.add(_Flight(_nextId++, from, to, isWin));
+    if (!isWin) widget.settings.play(Sfx.chip);
+  }
+
+  /// Visual slot 0 is you (bottom centre); the others follow clockwise: middle-left, top-left, top-right, middle-right.
   int _slotOf(int seatIndex) {
     final you = c.table?.seatOf(PracticeController.youId)?.index ?? 0;
     return (seatIndex - you + 5) % 5;
   }
 
-  Offset _centreOf(int seatIndex, Size size) {
-    final f = _slotCentres[_slotOf(seatIndex)];
-    return Offset(f.dx * size.width, f.dy * size.height);
-  }
-
-  Offset _potPx(Size size) => Offset(_potCentre.dx * size.width, _potCentre.dy * size.height);
-
-  void _spawn(Offset from, Offset to, bool isWin) {
-    setState(() {
-      _flights.add(_Flight(_nextFlightId++, from, to, isWin));
-    });
-    widget.settings.play(Sfx.chip);
-  }
+  // ---------- actions ----------
 
   void _act(ActionType type, {int amount = 0}) {
     final error = c.act(type, amount: amount);
@@ -167,53 +171,21 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
   Future<void> _leaveNow() async {
     if (_leaving) return;
     _leaving = true;
-    _dealTimer?.cancel();
     await c.leave();
     if (mounted) Navigator.of(context).pop();
   }
 
-  void _openRaise() {
-    final t = c.table;
-    if (t == null) return;
+  List<int> _raiseOptions(Table t) {
     final stake = t.stake;
+    final you = t.seatOf(PracticeController.youId);
     final options = <int>{stake + t.config.boot, stake * 2, t.config.maxStake}
-        .where((v) => v > stake && v <= t.config.maxStake && v <= c.youChips)
+        .where((v) => v > stake && v <= t.config.maxStake && v <= (you?.chips ?? 0))
         .toList()
       ..sort();
-    if (options.isEmpty) {
-      _toast('No raise is possible right now.');
-      return;
-    }
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: TpColors.panel,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Raise the stake (now $stake)', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 12),
-              for (final v in options) ...[
-                TpButton(
-                  label: 'Raise to $v',
-                  color: TpColors.orange,
-                  icon: Icons.trending_up,
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _act(ActionType.raise, amount: v);
-                  },
-                ),
-                const SizedBox(height: 8),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
+    return options;
   }
+
+  // ---------- build ----------
 
   @override
   Widget build(BuildContext context) {
@@ -224,348 +196,499 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
         if (!didPop) _confirmLeave();
       },
       child: Scaffold(
+        backgroundColor: TpColors.background,
         body: SafeArea(
-          child: Column(
-            children: [
-              _topBar(),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final size = Size(constraints.maxWidth, constraints.maxHeight);
-                    _lastSize = size;
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned.fill(child: CustomPaint(painter: _FeltPainter())),
-                        if (t != null) ..._seatWidgets(t, size),
-                        if (t != null) _centre(t, size),
-                        for (final f in _flights)
-                          _FlyingChip(
-                            key: ValueKey(f.id),
-                            from: f.from,
-                            to: f.to,
-                            highlight: f.isWin,
-                            onDone: () => setState(() => _flights.removeWhere((x) => x.id == f.id)),
-                          ),
-                        if (c.stage == PracticeStage.finished) _matchOver(),
-                        if (c.stage == PracticeStage.result && c.summary != null) _resultPanel(c.summary!),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              if (t != null) _statusBar(t),
-              if (t != null) _actionBar(t),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final m = TableMetrics(Size(constraints.maxWidth, constraints.maxHeight));
+              _metrics = m;
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(child: CustomPaint(painter: const RoomPainter())),
+                  Positioned.fromRect(
+                    rect: m.table,
+                    child: CustomPaint(painter: TablePainter(rect: Offset.zero & m.table.size)),
+                  ),
+                  if (t != null) ..._seats(t, m),
+                  Positioned.fromRect(rect: m.potArea, child: _PotBlock(table: t)),
+                  Positioned.fromRect(rect: m.statusPill, child: _StatusPill(text: _statusText(t))),
+                  for (final f in _flights)
+                    _FlyingChip(
+                      key: ValueKey(f.id),
+                      from: f.from,
+                      to: f.to,
+                      highlight: f.isWin,
+                      onDone: () {
+                        if (mounted) setState(() => _flights.removeWhere((x) => x.id == f.id));
+                      },
+                    ),
+                  if (_confetti)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _burst,
+                          builder: (context, _) => CustomPaint(painter: ConfettiPainter(progress: _burst.value)),
+                        ),
+                      ),
+                    ),
+                  Positioned.fromRect(rect: m.topBar, child: _topBar(m)),
+                  Positioned.fromRect(rect: m.actionBar, child: _actionBar(t, m)),
+                  if (_raiseOpen && t != null) _raisePanel(t, m),
+                  if (c.stage == PracticeStage.result && c.summary != null && t != null) _resultPanel(t, m),
+                  if (c.stage == PracticeStage.finished) _matchOver(m),
+                ],
+              );
+            },
           ),
         ),
       ),
     );
   }
 
-  Widget _topBar() {
+  String _statusText(Table? t) {
+    if (t == null) return '';
+    if (t.phase == TablePhase.playing) {
+      final you = t.seatOf(PracticeController.youId);
+      final myTurn = you != null && t.turnSeat == you.index;
+      return myTurn ? 'YOUR TURN' : 'Opponents are playing';
+    }
+    if (t.phase == TablePhase.roundOver) return 'Round over';
+    return 'Dealing…';
+  }
+
+  Widget _topBar(TableMetrics m) {
+    final iconSize = m.topBarHeight * 0.5;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      color: TpColors.panel,
+      padding: EdgeInsets.symmetric(horizontal: m.w * 0.01),
       child: Row(
         children: [
-          IconButton(icon: const Icon(Icons.arrow_back), onPressed: _confirmLeave, tooltip: 'Back'),
-          const Expanded(
-            child: Text('Practice', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: TpColors.gold)),
-          ),
-          IconButton(
-            icon: const Icon(Icons.help_outline),
+          _IconButton(icon: Icons.arrow_back_rounded, size: iconSize, tooltip: 'Back', onTap: _confirmLeave),
+          const SizedBox(width: 8),
+          Text('PRACTICE', style: TextStyle(color: TpColors.gold, fontWeight: FontWeight.w900, letterSpacing: 2, fontSize: m.h * 0.042)),
+          const Spacer(),
+          _IconButton(
+            icon: Icons.help_outline_rounded,
+            size: iconSize,
             tooltip: 'How to play',
-            onPressed: () => Navigator.of(context).pushNamed('/how-to-play'),
+            onTap: () => Navigator.of(context).pushNamed('/how-to-play'),
           ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
+          _IconButton(
+            icon: Icons.settings_rounded,
+            size: iconSize,
             tooltip: 'Settings',
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(settings: widget.settings, controller: c))),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(settings: widget.settings, controller: c))),
           ),
         ],
       ),
     );
   }
 
-  List<Widget> _seatWidgets(Table t, Size size) {
+  // ---------- seats ----------
+
+  List<Widget> _seats(Table t, TableMetrics m) {
     final widgets = <Widget>[];
     for (final seat in t.seats) {
       if (seat == null) continue;
       final slot = _slotOf(seat.index);
-      final centre = Offset(_slotCentres[slot].dx * size.width, _slotCentres[slot].dy * size.height);
-      final isYou = !seat.isBot;
-      final w = isYou ? 150.0 : 112.0;
-      final h = isYou ? 150.0 : 124.0;
-      final isTurn = t.phase == TablePhase.playing && t.turnSeat == seat.index;
       final view = t.viewFor(seat.playerId);
       final sv = view.seats.whereType<SeatView>().firstWhere((s) => s.playerId == seat.playerId);
-      widgets.add(Positioned(
-        left: (centre.dx - w / 2).clamp(0.0, size.width - w),
-        top: (centre.dy - h / 2).clamp(0.0, size.height - h),
-        width: w,
-        height: h,
-        child: _SeatView(
-          name: seat.displayName,
-          chips: seat.chips,
-          contributed: seat.contributed,
-          isBot: seat.isBot,
-          isYou: isYou,
-          packed: seat.status == SeatStatus.packed,
-          seen: seat.seen,
-          isTurn: isTurn,
-          cardCount: seat.cards.length,
-          cards: _visibleCards(sv),
-          dealt: _cardsVisible,
-          avatarSize: isYou ? 58 : 44,
-        ),
-      ));
+      final isHuman = !seat.isBot;
+      final rect = m.seatRects[slot];
+      final isTurn = t.phase == TablePhase.playing && t.turnSeat == seat.index;
+      final isWinner = t.phase == TablePhase.roundOver && c.winningSeatIndex == seat.index;
+      final block = isHuman
+          ? _HumanSeat(
+              metrics: m,
+              seat: seat,
+              sv: sv,
+              isTurn: isTurn,
+              isWinner: isWinner,
+              action: c.actionLabels[seat.playerId],
+              pulse: _pulse,
+              dealRound: _dealtRound,
+            )
+          : _OpponentSeat(
+              metrics: m,
+              seat: seat,
+              sv: sv,
+              isTurn: isTurn,
+              isWinner: isWinner,
+              action: c.actionLabels[seat.playerId],
+              pulse: _pulse,
+              dealRound: _dealtRound,
+              dealFrom: (m.potCentre - m.seatCentre(slot)) * 0.4,
+            );
+      widgets.add(isHuman
+          ? Positioned.fromRect(rect: m.humanInfo, child: block)
+          : Positioned.fromRect(rect: rect, child: block));
+      if (isHuman) {
+        widgets.add(Positioned.fromRect(rect: m.humanCards, child: _HumanCards(metrics: m, seat: seat, sv: sv, dealRound: _dealtRound, dealFrom: (m.potCentre - m.humanCards.center) * 0.4)));
+      }
     }
     return widgets;
   }
 
-  /// Your cards show once you have looked at them. Opponents show only at a showdown. Others stay face-down.
-  List<Card>? _visibleCards(SeatView sv) => sv.cards;
+  // ---------- action bar ----------
 
-  Widget _centre(Table t, Size size) {
-    final p = _potPx(size);
-    return Positioned(
-      left: p.dx - 110,
-      top: p.dy - 44,
-      width: 220,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.black38,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: TpColors.gold, width: 1.5),
-            ),
-            child: Text('POT ${t.pot}', textAlign: TextAlign.center, style: const TextStyle(color: TpColors.gold, fontSize: 26, fontWeight: FontWeight.w900)),
-          ),
-          const SizedBox(height: 6),
-          Text('Boot ${t.config.boot}  ·  Stake ${t.stake}  ·  Max ${t.config.maxStake}',
-              style: const TextStyle(color: TpColors.text, fontSize: 13, fontWeight: FontWeight.w600)),
-        ],
-      ),
-    );
-  }
-
-  Widget _statusBar(Table t) {
-    final you = t.seatOf(PracticeController.youId);
-    final myTurn = t.phase == TablePhase.playing && you != null && t.turnSeat == you.index;
-    final text = t.phase == TablePhase.playing
-        ? (myTurn ? 'YOUR TURN' : 'Opponents are playing')
-        : (t.phase == TablePhase.waiting ? 'Dealing soon' : '');
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      color: TpColors.panel,
-      child: Column(
-        children: [
-          Text('Your chips: ${you?.chips ?? c.chips.balance}', style: const TextStyle(color: TpColors.gold, fontSize: 18, fontWeight: FontWeight.w900)),
-          Text(text, style: TextStyle(color: myTurn ? Colors.greenAccent : TpColors.muted, fontWeight: FontWeight.w700)),
-        ],
-      ),
-    );
-  }
-
-  Widget _actionBar(Table t) {
-    final you = t.seatOf(PracticeController.youId);
-    final allowed = you == null ? <ActionType>{} : t.viewFor(PracticeController.youId).allowedActions.toSet();
+  Widget _actionBar(Table? t, TableMetrics m) {
+    final you = t?.seatOf(PracticeController.youId);
+    final allowed = (t != null && you != null) ? t.viewFor(PracticeController.youId).allowedActions.toSet() : <ActionType>{};
     bool ok(ActionType a) => allowed.contains(a);
-    final chaalLabel = you != null && !you.seen ? 'Blind' : 'Chaal';
+    final stake = t?.stake ?? GameConfig.boot;
+    final chaalCost = you != null && you.seen ? stake * 2 : stake;
+    final options = (t == null) ? <int>[] : _raiseOptions(t);
+    final buttons = <Widget>[
+      ActionButton(
+        label: 'Blind',
+        sub: 'pay $stake',
+        color: TpColors.green,
+        height: m.buttonHeight,
+        enabled: you != null && !you.seen && ok(ActionType.chaal),
+        onTap: () => _act(ActionType.chaal),
+      ),
+      ActionButton(
+        label: 'Seen',
+        sub: 'look',
+        color: TpColors.blue,
+        height: m.buttonHeight,
+        enabled: you != null && !you.seen && ok(ActionType.seen),
+        onTap: () => _act(ActionType.seen),
+      ),
+      ActionButton(
+        label: 'Chaal',
+        sub: 'pay $chaalCost',
+        color: TpColors.green,
+        height: m.buttonHeight,
+        enabled: you != null && you.seen && ok(ActionType.chaal),
+        onTap: () => _act(ActionType.chaal),
+      ),
+      ActionButton(
+        label: 'Raise',
+        sub: options.isEmpty ? 'not now' : 'to ${options.first}+',
+        color: TpColors.orange,
+        height: m.buttonHeight,
+        enabled: ok(ActionType.raise) && options.isNotEmpty,
+        onTap: () => setState(() => _raiseOpen = !_raiseOpen),
+      ),
+      ActionButton(
+        label: 'Show',
+        sub: 'compare',
+        color: TpColors.goldDark,
+        height: m.buttonHeight,
+        enabled: ok(ActionType.show),
+        onTap: () => _act(ActionType.show),
+      ),
+      ActionButton(
+        label: 'Pack',
+        sub: 'fold',
+        color: TpColors.danger,
+        height: m.buttonHeight,
+        enabled: ok(ActionType.pack),
+        onTap: () => _act(ActionType.pack),
+      ),
+    ];
     return Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
-      color: TpColors.panel,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      padding: EdgeInsets.symmetric(horizontal: m.w * 0.012, vertical: m.h * 0.01),
+      decoration: BoxDecoration(
+        color: const Color(0xCC1A0B2A),
+        borderRadius: BorderRadius.circular(m.h * 0.04),
+        border: Border.all(color: const Color(0x66FFD166), width: 1),
+      ),
+      child: Row(
         children: [
-          Row(children: [
-            Expanded(child: TpButton(label: 'Seen', color: TpColors.blue, icon: Icons.visibility, onPressed: ok(ActionType.seen) ? () => _act(ActionType.seen) : null)),
-            const SizedBox(width: 8),
-            Expanded(child: TpButton(label: chaalLabel, color: TpColors.green, icon: Icons.check_circle_outline, onPressed: ok(ActionType.chaal) ? () => _act(ActionType.chaal) : null)),
-          ]),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(child: TpButton(label: 'Raise', color: TpColors.orange, icon: Icons.trending_up, onPressed: ok(ActionType.raise) ? _openRaise : null)),
-            const SizedBox(width: 8),
-            Expanded(child: TpButton(label: 'Show', color: TpColors.goldDark, icon: Icons.compare_arrows, onPressed: ok(ActionType.show) ? () => _act(ActionType.show) : null)),
-            const SizedBox(width: 8),
-            Expanded(child: TpButton(label: 'Pack', color: TpColors.danger, icon: Icons.close, onPressed: ok(ActionType.pack) ? () => _act(ActionType.pack) : null)),
-          ]),
+          for (var i = 0; i < buttons.length; i++) ...[
+            if (i > 0) SizedBox(width: m.w * 0.008),
+            Expanded(child: buttons[i]),
+          ],
         ],
       ),
     );
   }
 
-  Widget _resultPanel(RoundSummary s) {
-    final isMatchEnd = c.table?.phase == TablePhase.matchOver;
-    return Positioned.fill(
+  // ---------- raise panel ----------
+
+  Widget _raisePanel(Table t, TableMetrics m) {
+    final options = _raiseOptions(t);
+    return Positioned(
+      left: m.w * 0.22,
+      right: m.w * 0.22,
+      bottom: m.actionBar.height + m.h * 0.04,
       child: Container(
-        color: Colors.black54,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.all(20),
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: TpColors.panel,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: TpColors.gold, width: 1.5),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(s.youWon ? 'You won the pot!' : 'Round over', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: TpColors.gold)),
-              const SizedBox(height: 8),
-              Text('Winner: ${s.winnerName.isEmpty ? '-' : s.winnerName}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 10),
-              if (s.cards.isNotEmpty)
-                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  for (final card in s.cards) Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: PlayingCard(card: card, width: 52)),
-                ]),
-              const SizedBox(height: 8),
-              Text(s.handName, style: const TextStyle(fontSize: 17, color: TpColors.muted)),
-              const SizedBox(height: 8),
-              Text(s.net >= 0 ? '+${s.net} chips' : '${s.net} chips',
-                  style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: s.net >= 0 ? Colors.greenAccent : Colors.redAccent)),
-              Text('Your chips: ${s.balance}', style: const TextStyle(fontSize: 16)),
-              const SizedBox(height: 16),
-              TpButton(label: 'Next round', color: TpColors.green, icon: Icons.play_arrow, onPressed: isMatchEnd ? null : () => c.continueNow()),
-              const SizedBox(height: 10),
-              TpButton(label: 'Home', color: TpColors.grey, icon: Icons.home, onPressed: _leaveNow),
-            ],
-          ),
+        padding: EdgeInsets.all(m.h * 0.025),
+        decoration: BoxDecoration(
+          color: TpColors.panel,
+          borderRadius: BorderRadius.circular(m.h * 0.03),
+          border: Border.all(color: TpColors.gold, width: 1.5),
+          boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 18)],
         ),
-      ),
-    );
-  }
-
-  Widget _matchOver() {
-    return Positioned.fill(
-      child: Container(
-        color: Colors.black54,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.all(20),
-        child: Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: TpColors.panel, borderRadius: BorderRadius.circular(20), border: Border.all(color: TpColors.gold)),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(c.outOfChips ? 'Out of practice chips' : 'Practice finished',
-                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: TpColors.gold)),
-              const SizedBox(height: 10),
-              Text('Your chips: ${c.chips.balance}', style: const TextStyle(fontSize: 18)),
-              const Text('Practice chips have no money value.', style: TextStyle(color: TpColors.muted)),
-              const SizedBox(height: 16),
-              TpButton(
-                label: c.outOfChips || c.chips.balance < GameConfig.boot ? 'Reset chips and play' : 'Play again',
-                color: TpColors.green,
-                icon: Icons.refresh,
-                onPressed: () => c.playAgain(),
-              ),
-              const SizedBox(height: 10),
-              TpButton(label: 'Home', color: TpColors.grey, icon: Icons.home, onPressed: _leaveNow),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SeatView extends StatelessWidget {
-  const _SeatView({
-    required this.name,
-    required this.chips,
-    required this.contributed,
-    required this.isBot,
-    required this.isYou,
-    required this.packed,
-    required this.seen,
-    required this.isTurn,
-    required this.cardCount,
-    required this.cards,
-    required this.dealt,
-    required this.avatarSize,
-  });
-  final String name;
-  final int chips;
-  final int contributed;
-  final bool isBot;
-  final bool isYou;
-  final bool packed;
-  final bool seen;
-  final bool isTurn;
-  final int cardCount;
-  final List<Card>? cards;
-  final bool dealt;
-  final double avatarSize;
-
-  @override
-  Widget build(BuildContext context) {
-    final badge = packed ? 'PACKED' : (seen ? 'SEEN' : 'BLIND');
-    final badgeColor = packed ? TpColors.danger : (seen ? TpColors.green : TpColors.gold);
-    final cardWidth = isYou ? 40.0 : 28.0;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Opacity(
-          opacity: packed ? 0.55 : 1,
-          child: Avatar(name: name, size: avatarSize, glow: isTurn),
-        ),
-        const SizedBox(height: 4),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(8)),
-          child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: isYou ? 15 : 13)),
-        ),
-        Text('$chips${contributed > 0 ? '  bet $contributed' : ''}',
-            style: const TextStyle(color: TpColors.gold, fontSize: 12, fontWeight: FontWeight.w700)),
-        _Badge(text: badge, color: badgeColor),
-        const SizedBox(height: 4),
-        Row(
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (var i = 0; i < 3; i++)
-              if (i < cardCount || (cards != null && i < cards!.length))
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: AnimatedScale(
-                    scale: dealt ? 1 : 0.4,
-                    duration: Duration(milliseconds: 220 + i * 80),
-                    curve: Curves.easeOutBack,
-                    child: PlayingCard(card: cards != null && i < cards!.length ? cards![i] : null, width: cardWidth),
+            Text('Raise the stake (now ${t.stake})', style: TextStyle(fontWeight: FontWeight.w900, fontSize: m.h * 0.04, color: TpColors.gold)),
+            SizedBox(height: m.h * 0.02),
+            Row(children: [
+              for (var i = 0; i < options.length; i++) ...[
+                if (i > 0) SizedBox(width: m.w * 0.01),
+                Expanded(
+                  child: ActionButton(
+                    label: '${options[i]}',
+                    sub: 'raise to',
+                    color: TpColors.orange,
+                    height: m.buttonHeight * 1.1,
+                    enabled: true,
+                    onTap: () {
+                      setState(() => _raiseOpen = false);
+                      _act(ActionType.raise, amount: options[i]);
+                    },
                   ),
                 ),
+              ],
+              if (options.isEmpty)
+                Expanded(child: Text('No raise is possible right now.', style: TextStyle(fontSize: m.h * 0.035))),
+            ]),
+            SizedBox(height: m.h * 0.015),
+            TextButton(onPressed: () => setState(() => _raiseOpen = false), child: const Text('Cancel')),
           ],
         ),
-      ],
+      ),
+    );
+  }
+
+  // ---------- result and match over ----------
+
+  Widget _resultPanel(Table t, TableMetrics m) {
+    final s = c.summary!;
+    final isMatchEnd = t.phase == TablePhase.matchOver;
+    return _Overlay(
+      child: Container(
+        width: m.w * 0.56,
+        padding: EdgeInsets.all(m.h * 0.035),
+        decoration: BoxDecoration(
+          color: TpColors.panel,
+          borderRadius: BorderRadius.circular(m.h * 0.05),
+          border: Border.all(color: TpColors.gold, width: 1.5),
+          boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 24)],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(s.youWon ? 'You won the pot!' : 'Round over',
+                style: TextStyle(fontSize: m.h * 0.075, fontWeight: FontWeight.w900, color: TpColors.gold)),
+            SizedBox(height: m.h * 0.01),
+            Text('Winner: ${s.winnerName.isEmpty ? '-' : s.winnerName}', style: TextStyle(fontSize: m.h * 0.045, fontWeight: FontWeight.w700)),
+            SizedBox(height: m.h * 0.025),
+            if (s.cards.isNotEmpty)
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                for (final card in s.cards)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: m.h * 0.012),
+                    child: PlayingCard(card: card, width: m.humanCardWidth * 0.9),
+                  ),
+              ]),
+            SizedBox(height: m.h * 0.02),
+            Text(s.handName, style: TextStyle(fontSize: m.h * 0.042, color: TpColors.muted)),
+            SizedBox(height: m.h * 0.01),
+            Text(s.net >= 0 ? '+${s.net} chips' : '${s.net} chips',
+                style: TextStyle(fontSize: m.h * 0.085, fontWeight: FontWeight.w900, color: s.net >= 0 ? Colors.greenAccent : Colors.redAccent)),
+            Text('Your chips: ${s.balance}', style: TextStyle(fontSize: m.h * 0.04)),
+            SizedBox(height: m.h * 0.025),
+            Row(children: [
+              Expanded(
+                child: ActionButton(
+                  label: 'Next round',
+                  sub: isMatchEnd ? 'match over' : 'deal again',
+                  color: TpColors.green,
+                  height: m.buttonHeight * 1.1,
+                  enabled: !isMatchEnd,
+                  onTap: () => c.continueNow(),
+                ),
+              ),
+              SizedBox(width: m.w * 0.012),
+              Expanded(
+                child: ActionButton(label: 'Home', sub: 'leave', color: TpColors.grey, height: m.buttonHeight * 1.1, enabled: true, onTap: _leaveNow),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _matchOver(TableMetrics m) {
+    final outOfChips = c.outOfChips || c.chips.balance < GameConfig.boot;
+    return _Overlay(
+      child: Container(
+        width: m.w * 0.5,
+        padding: EdgeInsets.all(m.h * 0.04),
+        decoration: BoxDecoration(
+          color: TpColors.panel,
+          borderRadius: BorderRadius.circular(m.h * 0.05),
+          border: Border.all(color: TpColors.gold, width: 1.5),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(outOfChips ? 'Out of practice chips' : 'Practice finished',
+                style: TextStyle(fontSize: m.h * 0.07, fontWeight: FontWeight.w900, color: TpColors.gold)),
+            SizedBox(height: m.h * 0.015),
+            Text('Your chips: ${c.chips.balance}', style: TextStyle(fontSize: m.h * 0.045)),
+            Text('Practice chips have no money value.', style: TextStyle(color: TpColors.muted, fontSize: m.h * 0.034)),
+            SizedBox(height: m.h * 0.03),
+            Row(children: [
+              Expanded(
+                child: ActionButton(
+                  label: outOfChips ? 'Reset & play' : 'Play again',
+                  sub: outOfChips ? 'chips to 5000' : 'same chips',
+                  color: TpColors.green,
+                  height: m.buttonHeight * 1.1,
+                  enabled: true,
+                  onTap: () => c.playAgain(),
+                ),
+              ),
+              SizedBox(width: m.w * 0.012),
+              Expanded(
+                child: ActionButton(label: 'Home', sub: 'leave', color: TpColors.grey, height: m.buttonHeight * 1.1, enabled: true, onTap: _leaveNow),
+              ),
+            ]),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge({required this.text, required this.color});
+// ---------- small widgets ----------
+
+class _Overlay extends StatelessWidget {
+  const _Overlay({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: Container(
+        color: Colors.black54,
+        alignment: Alignment.center,
+        child: child,
+      ),
+    );
+  }
+}
+
+class _IconButton extends StatelessWidget {
+  const _IconButton({required this.icon, required this.size, required this.tooltip, required this.onTap});
+  final IconData icon;
+  final double size;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      iconSize: size,
+      constraints: BoxConstraints.tightFor(width: size * 1.7, height: size * 1.7),
+      onPressed: onTap,
+      icon: Icon(icon, color: TpColors.text),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.text});
   final String text;
-  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final yourTurn = text == 'YOUR TURN';
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          decoration: BoxDecoration(
+            color: yourTurn ? const Color(0xCC1B6B3C) : Colors.black38,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: yourTurn ? Colors.greenAccent : Colors.white24),
+            boxShadow: yourTurn ? [const BoxShadow(color: Color(0x6654E08A), blurRadius: 12)] : null,
+          ),
+          child: Text(text, style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5, color: yourTurn ? Colors.white : TpColors.muted)),
+        ),
+      ),
+    );
+  }
+}
+
+class _PotBlock extends StatelessWidget {
+  const _PotBlock({required this.table});
+  final Table? table;
+
+  @override
+  Widget build(BuildContext context) {
+    final pot = table?.pot ?? 0;
+    final boot = table?.config.boot ?? GameConfig.boot;
+    final stake = table?.stake ?? GameConfig.boot;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('POT', style: TextStyle(color: TpColors.gold, fontWeight: FontWeight.w900, letterSpacing: 3, fontSize: 13, shadows: const [Shadow(blurRadius: 4, color: Colors.black)])),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            const _ChipStack(),
+            const SizedBox(width: 8),
+            Text('$pot', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 32, shadows: [Shadow(blurRadius: 6, color: Colors.black)])),
+          ]),
+          const SizedBox(height: 2),
+          Text('BOOT $boot  ·  STAKE $stake', style: const TextStyle(color: TpColors.gold, fontWeight: FontWeight.w700, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Three overlapping gold chips, drawn with gradients.
+class _ChipStack extends StatelessWidget {
+  const _ChipStack();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 34,
+      height: 30,
+      child: Stack(children: [
+        for (var i = 0; i < 3; i++)
+          Positioned(left: i * 6.0, top: (2 - i) * 4.0, child: const _Chip(size: 22)),
+      ]),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({required this.size});
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(top: 2),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(6), border: Border.all(color: color)),
-      child: Text(text, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w900)),
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const RadialGradient(colors: [Color(0xFFFFF0B8), Color(0xFFE0A030), Color(0xFF9A6418)]),
+        border: Border.all(color: Colors.white70, width: 1.2),
+        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 3, offset: Offset(0, 1))],
+      ),
+      child: Center(
+        child: Container(width: size * 0.42, height: size * 0.42, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white54, width: 1))),
+      ),
     );
   }
 }
 
-/// A gold chip that glides from [from] to [to], then removes itself.
+/// A chip that glides from [from] to [to] and then disappears.
 class _FlyingChip extends StatefulWidget {
   const _FlyingChip({super.key, required this.from, required this.to, required this.highlight, required this.onDone});
   final Offset from;
@@ -578,72 +701,364 @@ class _FlyingChip extends StatefulWidget {
 }
 
 class _FlyingChipState extends State<_FlyingChip> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller =
-      AnimationController(vsync: this, duration: Duration(milliseconds: widget.highlight ? 650 : 380))
-        ..addStatusListener((s) {
-          if (s == AnimationStatus.completed) widget.onDone();
-        })
-        ..forward();
+  late final AnimationController _c = AnimationController(vsync: this, duration: Duration(milliseconds: widget.highlight ? 700 : 420))
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed) widget.onDone();
+    })
+    ..forward();
 
   @override
   void dispose() {
-    _controller.dispose();
+    _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _controller,
+      animation: _c,
       builder: (context, _) {
-        final t = Curves.easeInOut.transform(_controller.value);
+        final t = Curves.easeInOutCubic.transform(_c.value);
         final p = Offset.lerp(widget.from, widget.to, t)!;
+        final lift = Offset(0, -math.sin(t * math.pi) * 24);
         return Positioned(
-          left: p.dx - 9,
-          top: p.dy - 9,
-          child: IgnorePointer(
-            child: Container(
-              width: 18,
-              height: 18,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const RadialGradient(colors: [Color(0xFFFFE27A), Color(0xFFD9911F)]),
-                border: Border.all(color: Colors.white70, width: 1.5),
-                boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4)],
-              ),
-            ),
-          ),
+          left: p.dx + lift.dx - 11,
+          top: p.dy + lift.dy - 11,
+          child: IgnorePointer(child: _Chip(size: 22)),
         );
       },
     );
   }
 }
 
-/// Felt oval with a gold rim, drawn with a gradient so the table looks polished.
-class _FeltPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Rect.fromCenter(
-      center: Offset(size.width / 2, size.height * 0.45),
-      width: size.width * 0.94,
-      height: size.height * 0.74,
-    );
-    final rim = Paint()
-      ..shader = const LinearGradient(colors: [TpColors.gold, TpColors.goldDark], begin: Alignment.topLeft, end: Alignment.bottomRight)
-          .createShader(rect.inflate(12));
-    canvas.drawOval(rect.inflate(12), rim);
-    final felt = Paint()
-      ..shader = const RadialGradient(colors: [Color(0xFFB0141C), TpColors.felt, TpColors.feltDark]).createShader(rect);
-    canvas.drawOval(rect, felt);
-    canvas.drawOval(
-      rect.deflate(size.width * 0.06),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..color = TpColors.gold.withValues(alpha: 0.35),
-    );
-  }
+/// One button in the action bar, with a press animation and a clear disabled state.
+class ActionButton extends StatefulWidget {
+  const ActionButton({super.key, required this.label, required this.sub, required this.color, required this.height, required this.enabled, required this.onTap});
+  final String label;
+  final String sub;
+  final Color color;
+  final double height;
+  final bool enabled;
+  final VoidCallback onTap;
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  State<ActionButton> createState() => _ActionButtonState();
+}
+
+class _ActionButtonState extends State<ActionButton> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.enabled;
+    final base = enabled ? widget.color : const Color(0xFF3A3346);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: enabled
+          ? (_) {
+              setState(() => _down = false);
+              widget.onTap();
+            }
+          : null,
+      child: AnimatedScale(
+        scale: _down ? 0.95 : 1,
+        duration: const Duration(milliseconds: 90),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          height: widget.height,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.height * 0.3),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color.lerp(base, Colors.white, enabled ? 0.22 : 0.04)!, base],
+            ),
+            border: Border.all(color: enabled ? Colors.white54 : Colors.white10, width: 1),
+            boxShadow: enabled && !_down ? [BoxShadow(color: base.withValues(alpha: 0.5), blurRadius: 8, offset: const Offset(0, 3))] : null,
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(widget.label, style: TextStyle(color: enabled ? Colors.white : Colors.white38, fontWeight: FontWeight.w900, fontSize: widget.height * 0.36)),
+                Text(widget.sub, style: TextStyle(color: enabled ? Colors.white70 : Colors.white24, fontWeight: FontWeight.w600, fontSize: widget.height * 0.2)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Opponent seat: avatar (with turn glow and action bubble), name, chips, status badge, and three cards.
+class _OpponentSeat extends StatelessWidget {
+  const _OpponentSeat({
+    required this.metrics,
+    required this.seat,
+    required this.sv,
+    required this.isTurn,
+    required this.isWinner,
+    required this.action,
+    required this.pulse,
+    required this.dealRound,
+    required this.dealFrom,
+  });
+  final TableMetrics metrics;
+  final Seat seat;
+  final SeatView sv;
+  final bool isTurn;
+  final bool isWinner;
+  final String? action;
+  final Animation<double> pulse;
+  final int dealRound;
+  final Offset dealFrom;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = metrics;
+    final cardW = m.opponentCardWidth;
+    final avatar = m.opponentAvatar;
+    final fanned = m.fannedWidth(cardW);
+    return Opacity(
+      opacity: sv.packed ? 0.6 : 1,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: avatar * 1.25,
+            height: avatar,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                AnimatedBuilder(
+                  animation: pulse,
+                  builder: (context, child) => Transform.scale(scale: isTurn ? 1 + 0.03 * pulse.value : 1, child: child),
+                  child: Avatar(name: seat.displayName, size: avatar, glow: isTurn || isWinner, ring: isWinner ? const Color(0xFF7CFFA8) : const Color(0xFFE2B95A)),
+                ),
+                if (action != null) Positioned(right: -avatar * 0.42, bottom: -avatar * 0.12, child: _ActionBubble(text: action!, height: avatar * 0.4)),
+              ],
+            ),
+          ),
+          SizedBox(height: m.seatGap),
+          _NameLine(name: seat.displayName, isBot: seat.isBot, size: m.seatNameSize),
+          _ChipsLine(chips: seat.chips, contributed: sv.contributed, size: m.seatChipsSize),
+          SizedBox(height: m.seatGap * 0.6),
+          _StatusBadge(packed: sv.packed, seen: sv.seen, isWinner: isWinner, size: m.seatBadgeSize),
+          SizedBox(height: m.seatGap),
+          SizedBox(
+            width: fanned,
+            height: cardW * cardAspect,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (var i = 0; i < 3; i++)
+                  if (i < sv.cardCount)
+                    Positioned(
+                      left: i * cardW * 0.7,
+                      top: 0,
+                      child: DealIn(
+                        key: ValueKey('op-$dealRound-${seat.index}-$i'),
+                        from: dealFrom,
+                        delay: Duration(milliseconds: 90 * i + 60 * seat.index),
+                        child: PlayingCard(card: sv.cards != null && i < sv.cards!.length ? sv.cards![i] : null, width: cardW),
+                      ),
+                    ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Your seat info: avatar (glowing on your turn) beside your name, chips and status. Cards are drawn separately.
+class _HumanSeat extends StatelessWidget {
+  const _HumanSeat({
+    required this.metrics,
+    required this.seat,
+    required this.sv,
+    required this.isTurn,
+    required this.isWinner,
+    required this.action,
+    required this.pulse,
+    required this.dealRound,
+  });
+  final TableMetrics metrics;
+  final Seat seat;
+  final SeatView sv;
+  final bool isTurn;
+  final bool isWinner;
+  final String? action;
+  final Animation<double> pulse;
+  final int dealRound;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = metrics;
+    final avatar = m.humanAvatar;
+    return Row(
+      mainAxisSize: MainAxisSize.max,
+      children: [
+        SizedBox(
+          width: avatar * 1.25,
+          height: avatar,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              AnimatedBuilder(
+                animation: pulse,
+                builder: (context, child) => Transform.scale(scale: isTurn ? 1 + 0.03 * pulse.value : 1, child: child),
+                child: Avatar(name: 'You', size: avatar, glow: isTurn || isWinner, ring: isWinner ? const Color(0xFF7CFFA8) : const Color(0xFFE2B95A)),
+              ),
+              if (action != null) Positioned(right: -avatar * 0.42, bottom: -avatar * 0.12, child: _ActionBubble(text: action!, height: avatar * 0.4)),
+            ],
+          ),
+        ),
+        SizedBox(width: m.seatGap),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _NameLine(name: 'You', isBot: false, size: m.u * 0.054),
+              _ChipsLine(chips: seat.chips, contributed: sv.contributed, size: m.u * 0.046),
+              _StatusBadge(packed: sv.packed, seen: sv.seen, isWinner: isWinner, size: m.u * 0.036),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Your three cards, fanned at the bottom centre. You see your own faces only after playing Seen.
+class _HumanCards extends StatelessWidget {
+  const _HumanCards({required this.metrics, required this.seat, required this.sv, required this.dealRound, required this.dealFrom});
+  final TableMetrics metrics;
+  final Seat seat;
+  final SeatView sv;
+  final int dealRound;
+  final Offset dealFrom;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = metrics;
+    final cardW = m.humanCardWidth;
+    final showFaces = sv.cards != null;
+    return SizedBox(
+      width: m.fannedWidth(cardW),
+      height: cardW * cardAspect,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          for (var i = 0; i < 3; i++)
+            if (i < sv.cardCount)
+              Positioned(
+                left: i * cardW * 0.7,
+                top: 0,
+                child: DealIn(
+                  key: ValueKey('hu-$dealRound-$i'),
+                  from: dealFrom,
+                  delay: Duration(milliseconds: 90 * i),
+                  child: FlipCard(
+                    faceUp: showFaces,
+                    card: showFaces && i < sv.cards!.length ? sv.cards![i] : const Card(14, 0),
+                    width: cardW,
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NameLine extends StatelessWidget {
+  const _NameLine({required this.name, required this.isBot, required this.size});
+  final String name;
+  final bool isBot;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+        child: Text(isBot ? '$name · CPU' : name, maxLines: 1, style: TextStyle(fontWeight: FontWeight.w800, fontSize: size)),
+      ),
+    );
+  }
+}
+
+class _ChipsLine extends StatelessWidget {
+  const _ChipsLine({required this.chips, required this.contributed, required this.size});
+  final int chips;
+  final int contributed;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        contributed > 0 ? '$chips  ·  bet $contributed' : '$chips',
+        style: TextStyle(color: TpColors.gold, fontWeight: FontWeight.w800, fontSize: size, shadows: const [Shadow(blurRadius: 3, color: Colors.black)]),
+      ),
+    );
+  }
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.packed, required this.seen, required this.isWinner, required this.size});
+  final bool packed;
+  final bool seen;
+  final bool isWinner;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = isWinner ? 'WINNER' : (packed ? 'PACKED' : (seen ? 'SEEN' : 'BLIND'));
+    final color = isWinner
+        ? const Color(0xFF7CFFA8)
+        : packed
+            ? TpColors.danger
+            : (seen ? TpColors.green : TpColors.gold);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: size * 0.5, vertical: size * 0.12),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(size), border: Border.all(color: color)),
+        child: Text(text, style: TextStyle(color: color, fontSize: size, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+      ),
+    );
+  }
+}
+
+class _ActionBubble extends StatelessWidget {
+  const _ActionBubble({required this.text, required this.height});
+  final String text;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: height * 0.45, vertical: height * 0.18),
+        decoration: BoxDecoration(color: const Color(0xEE1B0F2B), borderRadius: BorderRadius.circular(height), border: Border.all(color: TpColors.gold)),
+        child: Text(text, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: height * 0.5)),
+      ),
+    );
+  }
 }
