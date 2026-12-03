@@ -43,6 +43,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
   bool _confetti = false;
   bool _flownResult = false;
   bool _leaving = false;
+  bool _wasMyTurn = false;
   Timer? _confettiTimer;
   late final AnimationController _pulse =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
@@ -108,6 +109,14 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
         }
       }
     }
+    // Play the turn sound once, when the turn passes to you.
+    final you = t?.seatOf(PracticeController.youId);
+    final myTurn = t != null && you != null && t.phase == TablePhase.playing && t.turnSeat == you.index;
+    if (myTurn && !_wasMyTurn) {
+      widget.settings.play(Sfx.turn);
+      widget.settings.haptic();
+    }
+    _wasMyTurn = myTurn;
     if (mounted) setState(() {});
   }
 
@@ -175,15 +184,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     if (mounted) Navigator.of(context).pop();
   }
 
-  List<int> _raiseOptions(Table t) {
-    final stake = t.stake;
-    final you = t.seatOf(PracticeController.youId);
-    final options = <int>{stake + t.config.boot, stake * 2, t.config.maxStake}
-        .where((v) => v > stake && v <= t.config.maxStake && v <= (you?.chips ?? 0))
-        .toList()
-      ..sort();
-    return options;
-  }
+  List<int> _raiseOptions(Table t) => c.raiseOptions();
 
   // ---------- build ----------
 
@@ -277,7 +278,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
             icon: Icons.settings_rounded,
             size: iconSize,
             tooltip: 'Settings',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(settings: widget.settings, controller: c))),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(settings: widget.settings, store: c.chips.store, controller: c))),
           ),
         ],
       ),

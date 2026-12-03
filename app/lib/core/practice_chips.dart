@@ -22,6 +22,9 @@ class PracticeChips {
   final KeyValueStore _store;
   int balance;
 
+  /// The storage these chips are saved in (used by Settings to reset the same store).
+  KeyValueStore get store => _store;
+
   static Future<PracticeChips> load(KeyValueStore store) async {
     final saved = store.getInt(balanceKey);
     return PracticeChips._(store, saved != null && saved >= 0 ? saved : startingBalance);

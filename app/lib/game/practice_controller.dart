@@ -207,9 +207,31 @@ class PracticeController extends ChangeNotifier {
     start();
   }
 
+  /// Resets practice chips to the starting amount. During a match the table restarts with the fresh chips,
+  /// so the old table balance can never be saved over the reset.
   Future<void> resetChips() async {
+    _timer?.cancel();
     await chips.reset();
-    notifyListeners();
+    if (table != null && stage != PracticeStage.finished) {
+      _saved = true; // the abandoned table must not overwrite the reset
+      start();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// Raise amounts you can choose right now: above the stake, within the cap, and affordable
+  /// (a Seen player pays double, so the cost is checked, not just the amount).
+  List<int> raiseOptions() {
+    final t = table;
+    final you = t?.seatOf(youId);
+    if (t == null || you == null) return const [];
+    final stake = t.stake;
+    int cost(int amount) => you.seen ? amount * 2 : amount;
+    return <int>{stake + t.config.boot, stake * 2, t.config.maxStake}
+        .where((v) => v > stake && v <= t.config.maxStake && cost(v) <= you.chips)
+        .toList()
+      ..sort();
   }
 
   /// Human action. Returns an error message, or null on success.
@@ -217,8 +239,10 @@ class PracticeController extends ChangeNotifier {
     final t = table;
     if (t == null || stage != PracticeStage.playing) return 'Wait for the next round.';
     final you = t.seatOf(youId);
-    if (you == null || t.turnSeat != you.index) return 'Wait for your turn.';
-    if (type == ActionType.raise && amount > you.chips) return 'Not enough chips for that raise.';
+    if (you == null) return 'Wait for the next round.';
+    // Looking at your cards (Seen) is allowed at any time; every other move needs your turn.
+    if (type != ActionType.seen && t.turnSeat != you.index) return 'Wait for your turn.';
+    if (type == ActionType.raise && !raiseOptions().contains(amount)) return 'Not enough chips for that raise.';
     final wasSeen = you.seen;
     final res = t.applyAction(youId, GameAction(type, amount), 'you-${t.version}-${_random.nextInt(1 << 30)}', expectedVersion: t.version);
     if (!res.ok) return 'That move is not allowed right now.';

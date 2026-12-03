@@ -8,8 +8,10 @@ import 'tp_scaffold.dart';
 
 /// Sound, music, vibration and practice-chip reset, in the shared landscape frame.
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.settings, this.controller});
+  const SettingsScreen({super.key, required this.settings, required this.store, this.controller});
   final AppSettings settings;
+  /// The real on-device store, so a reset changes your saved chips.
+  final KeyValueStore store;
   final PracticeController? controller;
 
   @override
@@ -90,7 +92,7 @@ class SettingsScreen extends StatelessWidget {
     if (c != null) {
       await c.resetChips();
     } else {
-      final chips = await PracticeChips.load(MemoryKeyValueStore());
+      final chips = await PracticeChips.load(store);
       await chips.reset();
     }
     if (context.mounted) {

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart' hide Card, Table;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:teenpatti/core/practice_chips.dart';
 import 'package:teenpatti/settings.dart';
 import 'package:teenpatti/storage.dart';
 import 'package:teenpatti/ui/home_screen.dart';
@@ -62,7 +63,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: teenPattiTheme(),
-        home: SettingsScreen(settings: settings),
+        home: SettingsScreen(settings: settings, store: store),
       ));
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
@@ -85,6 +86,22 @@ void main() {
       expect(find.text('Boot'), findsOneWidget);
     });
   }
+
+  testWidgets('Settings reset from the home screen changes the saved chips (regression)', (tester) async {
+    await _size(tester, const Size(915, 412));
+    final store = await _store(tester);
+    await tester.runAsync(() => store.setInt(PracticeChips.balanceKey, 120));
+    final settings = AppSettings(store)..load();
+    await tester.pumpWidget(MaterialApp(theme: teenPattiTheme(), home: SettingsScreen(settings: settings, store: store)));
+    await tester.pump();
+    await tester.ensureVisible(find.textContaining('Reset chips'));
+    await tester.tap(find.textContaining('Reset chips'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reset'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    expect(store.getInt(PracticeChips.balanceKey), PracticeChips.startingBalance);
+  });
 
   testWidgets('golden: home screen 915x412', (tester) async {
     await _size(tester, const Size(915, 412));

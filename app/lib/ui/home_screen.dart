@@ -111,7 +111,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           Row(children: [
                             Expanded(child: _MenuButton(label: 'How to play', sub: 'Rules', color: TpColors.blue, icon: Icons.menu_book_rounded, height: h * 0.16, onTap: () => Navigator.of(context).pushNamed('/how-to-play'))),
                             SizedBox(width: h * 0.03),
-                            Expanded(child: _MenuButton(label: 'Settings', sub: 'Sound and chips', color: TpColors.orange, icon: Icons.settings_rounded, height: h * 0.16, onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(settings: widget.settings))).then((_) => _load()))),
+                            Expanded(child: _MenuButton(label: 'Settings', sub: 'Sound and chips', color: TpColors.orange, icon: Icons.settings_rounded, height: h * 0.16, onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(settings: widget.settings, store: widget.store))).then((_) => _load()))),
                           ]),
                           SizedBox(height: h * 0.03),
                           _MenuButton(label: 'About', sub: 'Version 1.0.0 · Offline', color: TpColors.grey, icon: Icons.info_outline_rounded, height: h * 0.13, onTap: () => Navigator.of(context).pushNamed('/about')),

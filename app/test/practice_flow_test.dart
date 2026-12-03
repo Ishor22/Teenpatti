@@ -87,4 +87,72 @@ void main() {
       expect(chips!.balance, held);
     });
   });
+
+  test('Seen works when it is not your turn (regression)', () {
+    fakeAsync((async) {
+      final store = MemoryKeyValueStore();
+      PracticeChips? chips;
+      PracticeChips.load(store).then((c) => chips = c);
+      async.flushMicrotasks();
+      final controller = PracticeController(chips: chips!, random: Random(2));
+      controller.start();
+      async.elapse(const Duration(seconds: 2));
+      final t = controller.table!;
+      final you = t.seatOf(PracticeController.youId)!;
+      // Find a moment when it is not your turn.
+      var guard = 0;
+      while (t.turnSeat == you.index && guard++ < 50) {
+        controller.act(ActionType.chaal);
+        async.elapse(const Duration(milliseconds: 100));
+      }
+      if (t.phase == TablePhase.playing && t.turnSeat != you.index && !you.seen) {
+        expect(controller.act(ActionType.seen), isNull);
+        expect(you.seen, isTrue);
+      }
+      controller.dispose();
+    });
+  });
+
+  test('raise options never include an amount a Seen player cannot pay (regression)', () {
+    fakeAsync((async) {
+      final store = MemoryKeyValueStore();
+      PracticeChips? chips;
+      PracticeChips.load(store).then((c) => chips = c);
+      async.flushMicrotasks();
+      chips!.setBalance(100);
+      async.flushMicrotasks();
+      final controller = PracticeController(chips: chips!, random: Random(4));
+      controller.start();
+      async.elapse(const Duration(seconds: 2));
+      final you = controller.table!.seatOf(PracticeController.youId)!;
+      controller.table!.applyAction(PracticeController.youId, const GameAction(ActionType.seen), 'look');
+      for (final amount in controller.raiseOptions()) {
+        expect(amount * 2 <= you.chips, isTrue, reason: 'raise to $amount costs ${amount * 2}, you have ${you.chips}');
+      }
+      controller.dispose();
+    });
+  });
+
+  test('Reset chips during a match restarts with fresh chips and is not undone on leave (regression)', () {
+    fakeAsync((async) {
+      final store = MemoryKeyValueStore();
+      PracticeChips? chips;
+      PracticeChips.load(store).then((c) => chips = c);
+      async.flushMicrotasks();
+      chips!.setBalance(300);
+      async.flushMicrotasks();
+      final controller = PracticeController(chips: chips!, random: Random(6));
+      controller.start();
+      async.elapse(const Duration(seconds: 3));
+      controller.resetChips();
+      async.flushMicrotasks();
+      expect(chips!.balance, PracticeChips.startingBalance);
+      expect(controller.table!.seatOf(PracticeController.youId)!.chips, PracticeChips.startingBalance,
+          reason: 'the new match starts with the reset chips');
+      controller.leave();
+      async.flushMicrotasks();
+      expect(chips!.balance, PracticeChips.startingBalance, reason: 'leaving does not save old table chips over the reset');
+      controller.dispose();
+    });
+  });
 }

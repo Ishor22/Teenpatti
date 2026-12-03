@@ -338,8 +338,10 @@ class Table {
     if (phase != TablePhase.playing || seat.status == SeatStatus.packed) return actions;
     if (!seat.seen) actions.add(ActionType.seen);
     if (turnSeat == seat.index) {
-      actions.addAll([ActionType.chaal, ActionType.pack]);
-      if (seat.chips >= _stake * (seat.seen ? 2 : 1) && _stake < config.maxStake) actions.add(ActionType.raise);
+      // Only offer moves the player can actually pay for. Pack is always possible.
+      if (seat.chips >= _chaalCost(seat, _stake)) actions.add(ActionType.chaal);
+      actions.add(ActionType.pack);
+      if (_stake < config.maxStake && seat.chips >= _chaalCost(seat, _stake + 1)) actions.add(ActionType.raise);
       if (_activeSeats().length == 2 && seat.chips >= _chaalCost(seat, _stake)) actions.add(ActionType.show);
     }
     return actions;

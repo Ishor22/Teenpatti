@@ -134,6 +134,24 @@ void main() {
       expect(t.stake, 40);
     });
 
+    test('Chaal and Raise are only offered when the player can pay for them (regression)', () {
+      final t = Table(const TableConfig(boot: 10, maxStake: 640), seededRandomInt(21));
+      t.addPlayer('a', 'A', 25); // after the boot: 15 chips
+      t.addPlayer('b', 'B', 1000);
+      t.startRound();
+      final a = t.seatOf('a')!;
+      // Make it A's turn, then make A seen: chaal costs 20, A has 15.
+      if (t.turnSeat != a.index) {
+        t.applyAction(t.seats[t.turnSeat]!.playerId, const GameAction(ActionType.chaal), 'b1');
+      }
+      t.applyAction('a', const GameAction(ActionType.seen), 'a-seen');
+      final allowed = t.viewFor('a').allowedActions;
+      expect(a.chips, 15);
+      expect(allowed, isNot(contains(ActionType.chaal)), reason: 'seen chaal costs 20, more than 15');
+      expect(allowed, isNot(contains(ActionType.raise)));
+      expect(allowed, contains(ActionType.pack), reason: 'pack is always possible');
+    });
+
     test('last player standing takes the pot and no hands are revealed', () {
       final t = Table(const TableConfig(boot: 10, maxStake: 640), seededRandomInt(8));
       t.addPlayer('a', 'A', 1000);
