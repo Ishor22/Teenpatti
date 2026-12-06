@@ -25,11 +25,12 @@ class TableScreen extends StatefulWidget {
 }
 
 class _Flight {
-  _Flight(this.id, this.from, this.to, this.isWin);
+  _Flight(this.id, this.from, this.to, this.isWin, {this.delay = Duration.zero});
   final int id;
   final Offset from;
   final Offset to;
   final bool isWin;
+  final Duration delay;
 }
 
 class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin {
@@ -44,6 +45,73 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
   bool _flownResult = false;
   bool _leaving = false;
   bool _wasMyTurn = false;
+  /// Short timers for staggered sounds and chips. All are cancelled when the screen closes.
+  final List<Timer> _timers = [];
+  Timer? _noticeTimer;
+  int _shownNoticeSerial = 0;
+  bool _noticeVisible = false;
+
+  /// True when the phone asks apps to reduce motion: chip flights, confetti and deal motion are skipped.
+  bool get _reduceMotion => MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
+  void _later(Duration delay, VoidCallback action) {
+    late final Timer timer;
+    timer = Timer(delay, () {
+      _timers.remove(timer);
+      if (mounted) action();
+    });
+    _timers.add(timer);
+  }
+
+  /// Sounds and extra chip movement for each table event. The engine has already applied the event.
+  void _onGameEvent(GameEvent e) {
+    final s = widget.settings;
+    final m = _metrics;
+    switch (e.type) {
+      case GameEventType.deal:
+        s.play(Sfx.gameStart);
+        final players = c.table?.seats.whereType<Seat>().where((x) => x.cards.isNotEmpty).length ?? 0;
+        for (var i = 0; i < players * 3; i++) {
+          _later(Duration(milliseconds: 250 + i * 70), () => s.play(Sfx.deal));
+        }
+      case GameEventType.seen:
+        s.play(Sfx.flip);
+      case GameEventType.blind:
+        s.play(Sfx.blind);
+      case GameEventType.chaal:
+        s.play(Sfx.chaal);
+      case GameEventType.raise:
+        s.play(Sfx.raise);
+        _extraChips(e.seat, m, 3);
+      case GameEventType.allIn:
+        s.play(Sfx.allIn);
+        s.haptic(strong: true);
+        _extraChips(e.seat, m, 5);
+      case GameEventType.pack:
+        s.play(Sfx.pack);
+      case GameEventType.show:
+        s.play(Sfx.show);
+      case GameEventType.sideShowRequest:
+        s.play(Sfx.sideShowRequest);
+      case GameEventType.sideShowAccept:
+        s.play(Sfx.sideShowAccept);
+      case GameEventType.sideShowReject:
+        s.play(Sfx.sideShowReject);
+      case GameEventType.win:
+        _later(const Duration(milliseconds: 250), () => s.play(Sfx.potCollect));
+        _later(const Duration(milliseconds: 650), () => s.play(Sfx.win));
+      case GameEventType.lose:
+        _later(const Duration(milliseconds: 400), () => s.play(Sfx.lose));
+    }
+  }
+
+  /// A few extra chips for a raise or all-in, so a bigger bet looks bigger.
+  void _extraChips(int? seat, TableMetrics? m, int count) {
+    if (seat == null || m == null || _reduceMotion) return;
+    for (var i = 1; i <= count; i++) {
+      _flights.add(_Flight(_nextId++, m.seatCentre(_slotOf(seat)), m.potCentre, false, delay: Duration(milliseconds: 70 * i)));
+    }
+  }
   Timer? _confettiTimer;
   late final AnimationController _pulse =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
@@ -55,11 +123,8 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
   void initState() {
     super.initState();
     c.addListener(_onChanged);
-    c.onRoundDealt = () => widget.settings.play(Sfx.deal);
-    c.onPlayerWon = () {
-      widget.settings.haptic(strong: true);
-      widget.settings.play(Sfx.win);
-    };
+    c.onEvent = _onGameEvent;
+    c.onPlayerWon = () => widget.settings.haptic(strong: true);
     widget.settings.startMusic();
     unawaited(lockLandscape());
     // Start after the first frame, so listeners never rebuild the screen while it is still being built.
@@ -70,6 +135,12 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
 
   @override
   void dispose() {
+    for (final timer in _timers) {
+      timer.cancel();
+    }
+    _timers.clear();
+    _noticeTimer?.cancel();
+    c.onEvent = null;
     _confettiTimer?.cancel();
     _pulse.dispose();
     _burst.dispose();
@@ -91,7 +162,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     }
     final m = _metrics;
     if (t != null && m != null) {
-      if (t.phase == TablePhase.playing) {
+      if (t.phase == TablePhase.playing || t.phase == TablePhase.roundOver) {
         for (final seat in t.seats.whereType<Seat>()) {
           final before = _lastContributed[seat.playerId] ?? 0;
           if (seat.contributed > before) _spawnFlight(m.seatCentre(_slotOf(seat.index)), m.potCentre, false);
@@ -100,14 +171,30 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
       }
       if (t.phase == TablePhase.roundOver && t.lastResult != null && !_flownResult) {
         _flownResult = true;
-        for (final w in t.lastResult!.winners) {
-          _spawnFlight(m.potCentre, m.seatCentre(_slotOf(w.seat)), true);
+        // Each pot (main and side pots) flies to its own winners, one after another.
+        final pots = t.lastResult!.pots;
+        for (var p = 0; p < pots.length; p++) {
+          for (final w in pots[p].winners) {
+            for (var k = 0; k < 3; k++) {
+              _spawnFlight(m.potCentre, m.seatCentre(_slotOf(w.seat)), true, delay: Duration(milliseconds: 250 + p * 450 + k * 90));
+            }
+          }
         }
         final human = t.seatOf(PracticeController.youId);
         if (human != null && t.lastResult!.winners.any((w) => w.seat == human.index)) {
           _startConfetti();
         }
       }
+    }
+    // Side Show result banner: shown once per Side Show, then hidden after a few seconds.
+    final notice = c.sideShowNotice;
+    if (notice != null && notice.serial != _shownNoticeSerial) {
+      _shownNoticeSerial = notice.serial;
+      _noticeVisible = true;
+      _noticeTimer?.cancel();
+      _noticeTimer = Timer(Duration(milliseconds: notice.youInvolved ? 4500 : 3000), () {
+        if (mounted) setState(() => _noticeVisible = false);
+      });
     }
     // Play the turn sound once, when the turn passes to you.
     final you = t?.seatOf(PracticeController.youId);
@@ -121,6 +208,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
   }
 
   void _startConfetti() {
+    if (_reduceMotion) return;
     _confettiTimer?.cancel();
     setState(() => _confetti = true);
     _burst.forward(from: 0);
@@ -129,9 +217,9 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     });
   }
 
-  void _spawnFlight(Offset from, Offset to, bool isWin) {
-    _flights.add(_Flight(_nextId++, from, to, isWin));
-    if (!isWin) widget.settings.play(Sfx.chip);
+  void _spawnFlight(Offset from, Offset to, bool isWin, {Duration delay = Duration.zero}) {
+    if (_reduceMotion) return;
+    _flights.add(_Flight(_nextId++, from, to, isWin, delay: delay));
   }
 
   /// Visual slot 0 is you (bottom centre); the others follow clockwise: middle-left, top-left, top-right, middle-right.
@@ -220,6 +308,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
                       from: f.from,
                       to: f.to,
                       highlight: f.isWin,
+                      delay: f.delay,
                       onDone: () {
                         if (mounted) setState(() => _flights.removeWhere((x) => x.id == f.id));
                       },
@@ -235,6 +324,8 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
                     ),
                   Positioned.fromRect(rect: m.topBar, child: _topBar(m)),
                   Positioned.fromRect(rect: m.actionBar, child: _actionBar(t, m)),
+                  if (_noticeVisible && c.sideShowNotice != null) _sideShowBanner(c.sideShowNotice!, m),
+                  if (c.stage == PracticeStage.playing && c.sideShowAskedOfYou != null) _sideShowPrompt(c.sideShowAskedOfYou!, m),
                   if (_raiseOpen && t != null) _raisePanel(t, m),
                   if (c.stage == PracticeStage.result && c.summary != null && t != null) _resultPanel(t, m),
                   if (c.stage == PracticeStage.finished) _matchOver(m),
@@ -289,15 +380,16 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
 
   List<Widget> _seats(Table t, TableMetrics m) {
     final widgets = <Widget>[];
+    // Every seat is drawn from YOUR point of view: opponents' cards stay hidden until a showdown reveals them.
+    final view = t.viewFor(PracticeController.youId);
     for (final seat in t.seats) {
       if (seat == null) continue;
       final slot = _slotOf(seat.index);
-      final view = t.viewFor(seat.playerId);
       final sv = view.seats.whereType<SeatView>().firstWhere((s) => s.playerId == seat.playerId);
       final isHuman = !seat.isBot;
       final rect = m.seatRects[slot];
       final isTurn = t.phase == TablePhase.playing && t.turnSeat == seat.index;
-      final isWinner = t.phase == TablePhase.roundOver && c.winningSeatIndex == seat.index;
+      final isWinner = t.phase == TablePhase.roundOver && (t.lastResult?.winners.any((w) => w.seat == seat.index) ?? false);
       final block = isHuman
           ? _HumanSeat(
               metrics: m,
@@ -318,16 +410,33 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
               action: c.actionLabels[seat.playerId],
               pulse: _pulse,
               dealRound: _dealtRound,
-              dealFrom: (m.potCentre - m.seatCentre(slot)) * 0.4,
+              dealFrom: _dealerPoint(t, m) - m.seatCentre(slot),
+              packTo: (m.potCentre - m.seatCentre(slot)) * 0.5,
+              showWinCards: isWinner && (t.lastResult?.revealed.isNotEmpty ?? false),
             );
       widgets.add(isHuman
           ? Positioned.fromRect(rect: m.humanInfo, child: block)
           : Positioned.fromRect(rect: rect, child: block));
       if (isHuman) {
-        widgets.add(Positioned.fromRect(rect: m.humanCards, child: _HumanCards(metrics: m, seat: seat, sv: sv, dealRound: _dealtRound, dealFrom: (m.potCentre - m.humanCards.center) * 0.4)));
+        widgets.add(Positioned.fromRect(rect: m.humanCards, child: _HumanCards(
+            metrics: m,
+            seat: seat,
+            sv: sv,
+            dealRound: _dealtRound,
+            dealFrom: _dealerPoint(t, m) - m.humanCards.center,
+            packTo: (m.potCentre - m.humanCards.center) * 0.15,
+            highlight: isWinner && (t.lastResult?.revealed.isNotEmpty ?? false),
+          )));
       }
     }
     return widgets;
+  }
+
+  /// Where the cards fly from: the dealer's seat this hand (a little inside the table).
+  Offset _dealerPoint(Table t, TableMetrics m) {
+    final dealerSeat = t.seats[t.dealer];
+    final from = (dealerSeat == null || !dealerSeat.isBot) ? m.humanCards.center : m.seatCentre(_slotOf(t.dealer));
+    return Offset.lerp(from, m.potCentre, 0.35)!;
   }
 
   // ---------- action bar ----------
@@ -339,6 +448,8 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     final stake = t?.stake ?? GameConfig.boot;
     final chaalCost = you != null && you.seen ? stake * 2 : stake;
     final options = (t == null) ? <int>[] : _raiseOptions(t);
+    final contenders = t?.seats.whereType<Seat>().where((x) => x.status == SeatStatus.active).length ?? 0;
+    final sideShowTarget = (t != null && you != null) ? t.sideShowTarget(you) : null;
     final buttons = <Widget>[
       ActionButton(
         label: 'Blind',
@@ -356,14 +467,25 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
         enabled: you != null && !you.seen && ok(ActionType.seen),
         onTap: () => _act(ActionType.seen),
       ),
-      ActionButton(
-        label: 'Chaal',
-        sub: 'pay $chaalCost',
-        color: TpColors.green,
-        height: m.buttonHeight,
-        enabled: you != null && you.seen && ok(ActionType.chaal),
-        onTap: () => _act(ActionType.chaal),
-      ),
+      // When you cannot pay the chaal, this slot becomes All-in.
+      if (ok(ActionType.allIn))
+        ActionButton(
+          label: 'All-in',
+          sub: 'put in ${you?.chips ?? 0}',
+          color: TpColors.allIn,
+          height: m.buttonHeight,
+          enabled: true,
+          onTap: () => _act(ActionType.allIn),
+        )
+      else
+        ActionButton(
+          label: 'Chaal',
+          sub: 'pay $chaalCost',
+          color: TpColors.green,
+          height: m.buttonHeight,
+          enabled: you != null && you.seen && ok(ActionType.chaal),
+          onTap: () => _act(ActionType.chaal),
+        ),
       ActionButton(
         label: 'Raise',
         sub: options.isEmpty ? 'not now' : 'to ${options.first}+',
@@ -372,14 +494,25 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
         enabled: ok(ActionType.raise) && options.isNotEmpty,
         onTap: () => setState(() => _raiseOpen = !_raiseOpen),
       ),
-      ActionButton(
-        label: 'Show',
-        sub: 'compare',
-        color: TpColors.goldDark,
-        height: m.buttonHeight,
-        enabled: ok(ActionType.show),
-        onTap: () => _act(ActionType.show),
-      ),
+      // With three or more players in the hand this slot is Side Show; with two it is Show.
+      if (contenders >= 3)
+        ActionButton(
+          label: 'Side Show',
+          sub: ok(ActionType.sideShow) ? 'vs ${sideShowTarget?.displayName ?? ''}' : 'both Seen',
+          color: TpColors.sideShow,
+          height: m.buttonHeight,
+          enabled: ok(ActionType.sideShow),
+          onTap: () => _act(ActionType.sideShow),
+        )
+      else
+        ActionButton(
+          label: 'Show',
+          sub: 'compare',
+          color: TpColors.goldDark,
+          height: m.buttonHeight,
+          enabled: ok(ActionType.show),
+          onTap: () => _act(ActionType.show),
+        ),
       ActionButton(
         label: 'Pack',
         sub: 'fold',
@@ -489,6 +622,8 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
               ]),
             SizedBox(height: m.h * 0.02),
             Text(s.handName, style: TextStyle(fontSize: m.h * 0.042, color: TpColors.muted)),
+            for (final line in s.potLines)
+              Text(line, style: TextStyle(fontSize: m.h * 0.034, color: TpColors.gold, fontWeight: FontWeight.w700)),
             SizedBox(height: m.h * 0.01),
             Text(s.net >= 0 ? '+${s.net} chips' : '${s.net} chips',
                 style: TextStyle(fontSize: m.h * 0.085, fontWeight: FontWeight.w900, color: s.net >= 0 ? Colors.greenAccent : Colors.redAccent)),
@@ -511,6 +646,112 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
               ),
             ]),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Asks you to accept or refuse a Side Show. The table stays visible behind it.
+  Widget _sideShowPrompt(String fromName, TableMetrics m) {
+    return Positioned(
+      left: m.w * 0.27,
+      right: m.w * 0.27,
+      bottom: m.actionBar.height + m.h * 0.03,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          key: const ValueKey('side-show-prompt'),
+          padding: EdgeInsets.all(m.h * 0.025),
+          decoration: BoxDecoration(
+            color: TpColors.panel,
+            borderRadius: BorderRadius.circular(m.h * 0.04),
+            border: Border.all(color: TpColors.sideShow, width: 2),
+            boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 20)],
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('$fromName asks for a Side Show',
+                textAlign: TextAlign.center, style: TextStyle(fontSize: m.h * 0.045, fontWeight: FontWeight.w900, color: TpColors.gold)),
+            SizedBox(height: m.h * 0.006),
+            Text('Your cards are compared privately. The weaker hand packs; on a tie, $fromName packs.',
+                textAlign: TextAlign.center, style: TextStyle(fontSize: m.h * 0.032, color: TpColors.muted)),
+            SizedBox(height: m.h * 0.018),
+            Row(children: [
+              Expanded(
+                child: ActionButton(
+                  label: 'Accept',
+                  sub: 'compare',
+                  color: TpColors.green,
+                  height: m.buttonHeight,
+                  enabled: true,
+                  onTap: () {
+                    widget.settings.play(Sfx.tap);
+                    c.respondSideShow(true);
+                  },
+                ),
+              ),
+              SizedBox(width: m.w * 0.012),
+              Expanded(
+                child: ActionButton(
+                  label: 'Refuse',
+                  sub: 'keep playing',
+                  color: TpColors.danger,
+                  height: m.buttonHeight,
+                  enabled: true,
+                  onTap: () {
+                    widget.settings.play(Sfx.tap);
+                    c.respondSideShow(false);
+                  },
+                ),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Short banner with the Side Show result. Cards appear only when you took part.
+  Widget _sideShowBanner(SideShowNotice n, TableMetrics m) {
+    final showCards = n.youInvolved && n.accepted && n.yourCards != null && n.theirCards != null;
+    final cardW = m.opponentCardWidth * 0.85;
+    Widget hand(String label, List<Card> cards) => Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(label, style: TextStyle(fontSize: m.h * 0.03, color: TpColors.muted, fontWeight: FontWeight.w700)),
+          SizedBox(height: m.h * 0.006),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            for (final card in cards) Padding(padding: EdgeInsets.symmetric(horizontal: cardW * 0.05), child: PlayingCard(card: card, width: cardW)),
+          ]),
+        ]);
+    return Positioned(
+      left: m.w * 0.24,
+      right: m.w * 0.24,
+      top: m.statusPill.bottom + m.h * 0.01,
+      child: IgnorePointer(
+        child: TweenAnimationBuilder<double>(
+          key: ValueKey('ss-banner-${n.serial}'),
+          tween: Tween(begin: 0, end: 1),
+          duration: Duration(milliseconds: _reduceMotion ? 0 : 280),
+          curve: Curves.easeOutBack,
+          builder: (context, v, child) => Opacity(opacity: v.clamp(0.0, 1.0), child: Transform.scale(scale: 0.85 + 0.15 * v, child: child)),
+          child: Container(
+            key: const ValueKey('side-show-banner'),
+            padding: EdgeInsets.symmetric(horizontal: m.h * 0.03, vertical: m.h * 0.018),
+            decoration: BoxDecoration(
+              color: const Color(0xF21B0F2B),
+              borderRadius: BorderRadius.circular(m.h * 0.035),
+              border: Border.all(color: n.accepted ? TpColors.sideShow : TpColors.danger, width: 1.5),
+            ),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('SIDE SHOW', style: TextStyle(fontSize: m.h * 0.03, letterSpacing: 1.5, fontWeight: FontWeight.w900, color: TpColors.gold)),
+              Text(n.message, textAlign: TextAlign.center, style: TextStyle(fontSize: m.h * 0.036, fontWeight: FontWeight.w700)),
+              if (showCards) ...[
+                SizedBox(height: m.h * 0.01),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                  hand('You', n.yourCards!),
+                  hand(n.opponentName ?? '', n.theirCards!),
+                ]),
+              ],
+            ]),
+          ),
         ),
       ),
     );
@@ -638,9 +879,15 @@ class _PotBlock extends StatelessWidget {
         children: [
           Text('POT', style: TextStyle(color: TpColors.gold, fontWeight: FontWeight.w900, letterSpacing: 3, fontSize: 13, shadows: const [Shadow(blurRadius: 4, color: Colors.black)])),
           Row(mainAxisSize: MainAxisSize.min, children: [
-            const _ChipStack(),
+            _ChipStack(count: _stackSize(pot, boot)),
             const SizedBox(width: 8),
-            Text('$pot', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 32, shadows: [Shadow(blurRadius: 6, color: Colors.black)])),
+            // The number rolls to the engine's pot value; it never shows a value the engine has not set.
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: pot.toDouble()),
+              duration: const Duration(milliseconds: 350),
+              builder: (context, v, _) => Text('${v.round()}',
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 32, shadows: [Shadow(blurRadius: 6, color: Colors.black)])),
+            ),
           ]),
           const SizedBox(height: 2),
           Text('BOOT $boot  ·  STAKE $stake', style: const TextStyle(color: TpColors.gold, fontWeight: FontWeight.w700, fontSize: 12)),
@@ -650,18 +897,38 @@ class _PotBlock extends StatelessWidget {
   }
 }
 
-/// Three overlapping gold chips, drawn with gradients.
+/// Chips shown in the pot: the stack grows as the pot grows (one more chip each time it doubles, up to eight).
+int _stackSize(int pot, int boot) {
+  if (pot <= 0) return 1;
+  var n = 1;
+  var level = boot * 2;
+  while (pot >= level && n < 8) {
+    n++;
+    level *= 2;
+  }
+  return n;
+}
+
+/// A stack of gold chips, drawn with gradients.
 class _ChipStack extends StatelessWidget {
-  const _ChipStack();
+  const _ChipStack({this.count = 3});
+  final int count;
 
   @override
   Widget build(BuildContext context) {
+    // Two neat columns of chips, each chip offset upward like a real stack.
+    final columns = [(count + 1) ~/ 2, count ~/ 2];
     return SizedBox(
-      width: 34,
-      height: 30,
+      width: 40,
+      height: 22 + 4.0 * columns[0],
       child: Stack(children: [
-        for (var i = 0; i < 3; i++)
-          Positioned(left: i * 6.0, top: (2 - i) * 4.0, child: const _Chip(size: 22)),
+        for (var col = 0; col < 2; col++)
+          for (var i = 0; i < columns[col]; i++)
+            Positioned(
+              left: col * 15.0,
+              bottom: i * 4.0 + (col == 1 ? 2 : 0),
+              child: AnimatedSwitcher(duration: const Duration(milliseconds: 200), child: const _Chip(size: 22)),
+            ),
       ]),
     );
   }
@@ -691,7 +958,8 @@ class _Chip extends StatelessWidget {
 
 /// A chip that glides from [from] to [to] and then disappears.
 class _FlyingChip extends StatefulWidget {
-  const _FlyingChip({super.key, required this.from, required this.to, required this.highlight, required this.onDone});
+  const _FlyingChip({super.key, required this.from, required this.to, required this.highlight, required this.onDone, this.delay = Duration.zero});
+  final Duration delay;
   final Offset from;
   final Offset to;
   final bool highlight;
@@ -705,17 +973,35 @@ class _FlyingChipState extends State<_FlyingChip> with SingleTickerProviderState
   late final AnimationController _c = AnimationController(vsync: this, duration: Duration(milliseconds: widget.highlight ? 700 : 420))
     ..addStatusListener((s) {
       if (s == AnimationStatus.completed) widget.onDone();
-    })
-    ..forward();
+    });
+  Timer? _start;
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.delay == Duration.zero) {
+      _started = true;
+      _c.forward();
+    } else {
+      _start = Timer(widget.delay, () {
+        if (!mounted) return;
+        setState(() => _started = true);
+        _c.forward();
+      });
+    }
+  }
 
   @override
   void dispose() {
+    _start?.cancel();
     _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_started) return const SizedBox.shrink();
     return AnimatedBuilder(
       animation: _c,
       builder: (context, _) {
@@ -809,6 +1095,8 @@ class _OpponentSeat extends StatelessWidget {
     required this.pulse,
     required this.dealRound,
     required this.dealFrom,
+    required this.packTo,
+    required this.showWinCards,
   });
   final TableMetrics metrics;
   final Seat seat;
@@ -819,6 +1107,8 @@ class _OpponentSeat extends StatelessWidget {
   final Animation<double> pulse;
   final int dealRound;
   final Offset dealFrom;
+  final Offset packTo;
+  final bool showWinCards;
 
   @override
   Widget build(BuildContext context) {
@@ -826,8 +1116,9 @@ class _OpponentSeat extends StatelessWidget {
     final cardW = m.opponentCardWidth;
     final avatar = m.opponentAvatar;
     final fanned = m.fannedWidth(cardW);
-    return Opacity(
+    return AnimatedOpacity(
       opacity: sv.packed ? 0.6 : 1,
+      duration: const Duration(milliseconds: 300),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -851,27 +1142,38 @@ class _OpponentSeat extends StatelessWidget {
           _NameLine(name: seat.displayName, isBot: seat.isBot, size: m.seatNameSize),
           _ChipsLine(chips: seat.chips, contributed: sv.contributed, size: m.seatChipsSize),
           SizedBox(height: m.seatGap * 0.6),
-          _StatusBadge(packed: sv.packed, seen: sv.seen, isWinner: isWinner, size: m.seatBadgeSize),
+          _StatusBadge(packed: sv.packed, seen: sv.seen, allIn: sv.allIn, isWinner: isWinner, size: m.seatBadgeSize),
           SizedBox(height: m.seatGap),
-          SizedBox(
-            width: fanned,
-            height: cardW * cardAspect,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                for (var i = 0; i < 3; i++)
-                  if (i < sv.cardCount)
-                    Positioned(
-                      left: i * cardW * 0.7,
-                      top: 0,
-                      child: DealIn(
-                        key: ValueKey('op-$dealRound-${seat.index}-$i'),
-                        from: dealFrom,
-                        delay: Duration(milliseconds: 90 * i + 60 * seat.index),
-                        child: PlayingCard(card: sv.cards != null && i < sv.cards!.length ? sv.cards![i] : null, width: cardW),
+          _PackMotion(
+            packed: sv.packed,
+            towards: packTo,
+            size: Size(fanned, cardW * cardAspect),
+            child: SizedBox(
+              width: fanned,
+              height: cardW * cardAspect,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    if (i < sv.cardCount)
+                      Positioned(
+                        left: i * cardW * 0.7,
+                        top: 0,
+                        child: DealIn(
+                          key: ValueKey('op-$dealRound-${seat.index}-$i'),
+                          from: dealFrom,
+                          // One card to each player in turn, three times round the table.
+                          delay: Duration(milliseconds: 70 * (i * 5 + seat.index)),
+                          child: FlipCard(
+                            faceUp: sv.cards != null,
+                            card: sv.cards != null && i < sv.cards!.length ? sv.cards![i] : const Card(14, 0),
+                            width: cardW,
+                            highlight: showWinCards,
+                          ),
+                        ),
                       ),
-                    ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -932,7 +1234,7 @@ class _HumanSeat extends StatelessWidget {
             children: [
               _NameLine(name: 'You', isBot: false, size: m.u * 0.054),
               _ChipsLine(chips: seat.chips, contributed: sv.contributed, size: m.u * 0.046),
-              _StatusBadge(packed: sv.packed, seen: sv.seen, isWinner: isWinner, size: m.u * 0.036),
+              _StatusBadge(packed: sv.packed, seen: sv.seen, allIn: sv.allIn, isWinner: isWinner, size: m.u * 0.036),
             ],
           ),
         ),
@@ -943,41 +1245,57 @@ class _HumanSeat extends StatelessWidget {
 
 /// Your three cards, fanned at the bottom centre. You see your own faces only after playing Seen.
 class _HumanCards extends StatelessWidget {
-  const _HumanCards({required this.metrics, required this.seat, required this.sv, required this.dealRound, required this.dealFrom});
+  const _HumanCards({
+    required this.metrics,
+    required this.seat,
+    required this.sv,
+    required this.dealRound,
+    required this.dealFrom,
+    required this.packTo,
+    required this.highlight,
+  });
   final TableMetrics metrics;
   final Seat seat;
   final SeatView sv;
   final int dealRound;
   final Offset dealFrom;
+  final Offset packTo;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
     final m = metrics;
     final cardW = m.humanCardWidth;
     final showFaces = sv.cards != null;
-    return SizedBox(
-      width: m.fannedWidth(cardW),
-      height: cardW * cardAspect,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          for (var i = 0; i < 3; i++)
-            if (i < sv.cardCount)
-              Positioned(
-                left: i * cardW * 0.7,
-                top: 0,
-                child: DealIn(
-                  key: ValueKey('hu-$dealRound-$i'),
-                  from: dealFrom,
-                  delay: Duration(milliseconds: 90 * i),
-                  child: FlipCard(
-                    faceUp: showFaces,
-                    card: showFaces && i < sv.cards!.length ? sv.cards![i] : const Card(14, 0),
-                    width: cardW,
+    return _PackMotion(
+      packed: sv.packed,
+      towards: packTo,
+      size: Size(m.fannedWidth(cardW), cardW * cardAspect),
+      child: SizedBox(
+        width: m.fannedWidth(cardW),
+        height: cardW * cardAspect,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            for (var i = 0; i < 3; i++)
+              if (i < sv.cardCount)
+                Positioned(
+                  left: i * cardW * 0.7,
+                  top: 0,
+                  child: DealIn(
+                    key: ValueKey('hu-$dealRound-$i'),
+                    from: dealFrom,
+                    delay: Duration(milliseconds: 70 * (i * 5 + seat.index)),
+                    child: FlipCard(
+                      faceUp: showFaces,
+                      card: showFaces && i < sv.cards!.length ? sv.cards![i] : const Card(14, 0),
+                      width: cardW,
+                      highlight: highlight,
+                    ),
                   ),
                 ),
-              ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1021,20 +1339,23 @@ class _ChipsLine extends StatelessWidget {
 }
 
 class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.packed, required this.seen, required this.isWinner, required this.size});
+  const _StatusBadge({required this.packed, required this.seen, required this.allIn, required this.isWinner, required this.size});
   final bool packed;
   final bool seen;
+  final bool allIn;
   final bool isWinner;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final text = isWinner ? 'WINNER' : (packed ? 'PACKED' : (seen ? 'SEEN' : 'BLIND'));
+    final text = isWinner ? 'WINNER' : (packed ? 'PACKED' : (allIn ? 'ALL-IN' : (seen ? 'SEEN' : 'BLIND')));
     final color = isWinner
         ? const Color(0xFF7CFFA8)
         : packed
             ? TpColors.danger
-            : (seen ? TpColors.green : TpColors.gold);
+            : allIn
+                ? const Color(0xFFD69BFF)
+                : (seen ? TpColors.green : TpColors.gold);
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Container(
@@ -1059,6 +1380,31 @@ class _ActionBubble extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: height * 0.45, vertical: height * 0.18),
         decoration: BoxDecoration(color: const Color(0xEE1B0F2B), borderRadius: BorderRadius.circular(height), border: Border.all(color: TpColors.gold)),
         child: Text(text, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: height * 0.5)),
+      ),
+    );
+  }
+}
+
+/// Packed cards slide a little toward the pot, tilt and fade, then stay dimmed at the seat.
+class _PackMotion extends StatelessWidget {
+  const _PackMotion({required this.packed, required this.towards, required this.size, required this.child});
+  final bool packed;
+  final Offset towards;
+  final Size size;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final instant = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final d = instant ? Duration.zero : const Duration(milliseconds: 450);
+    return AnimatedSlide(
+      offset: packed ? Offset(towards.dx / size.width * 0.5, towards.dy / size.height * 0.5) : Offset.zero,
+      duration: d,
+      curve: Curves.easeInCubic,
+      child: AnimatedRotation(
+        turns: packed ? 0.03 : 0,
+        duration: d,
+        child: AnimatedOpacity(opacity: packed ? 0.25 : 1, duration: d, child: child),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Card;
@@ -303,11 +304,21 @@ class PlayingCard extends StatelessWidget {
 
 /// Deals a card in: it slides from [from] (an offset relative to its final place) and grows into view.
 class DealIn extends StatefulWidget {
-  const DealIn({super.key, required this.child, required this.from, this.delay = Duration.zero, this.duration = const Duration(milliseconds: 380)});
+  const DealIn({
+    super.key,
+    required this.child,
+    required this.from,
+    this.delay = Duration.zero,
+    this.duration = const Duration(milliseconds: 420),
+    this.spin = 0.9,
+  });
   final Widget child;
   final Offset from;
   final Duration delay;
   final Duration duration;
+
+  /// Turns (in radians) the card makes while flying from the dealer.
+  final double spin;
 
   @override
   State<DealIn> createState() => _DealInState();
@@ -315,17 +326,24 @@ class DealIn extends StatefulWidget {
 
 class _DealInState extends State<DealIn> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: widget.duration);
+  Timer? _start;
 
   @override
-  void initState() {
-    super.initState();
-    Future<void>.delayed(widget.delay, () {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_c.isAnimating || _c.value > 0 || _start != null) return;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _c.value = 1;
+      return;
+    }
+    _start = Timer(widget.delay, () {
       if (mounted) _c.forward();
     });
   }
 
   @override
   void dispose() {
+    _start?.cancel();
     _c.dispose();
     super.dispose();
   }
@@ -337,10 +355,13 @@ class _DealInState extends State<DealIn> with SingleTickerProviderStateMixin {
       builder: (context, child) {
         final t = Curves.easeOutCubic.transform(_c.value);
         return Opacity(
-          opacity: t.clamp(0.0, 1.0),
+          opacity: (_c.value * 3).clamp(0.0, 1.0),
           child: Transform.translate(
             offset: widget.from * (1 - t),
-            child: Transform.scale(scale: 0.6 + 0.4 * t, child: child),
+            child: Transform.rotate(
+              angle: widget.spin * (1 - t),
+              child: Transform.scale(scale: 0.55 + 0.45 * t, child: child),
+            ),
           ),
         );
       },
@@ -350,11 +371,13 @@ class _DealInState extends State<DealIn> with SingleTickerProviderStateMixin {
 }
 
 /// Turns a card over from its back to its face, with a short scale bump for emphasis.
+/// [highlight] lifts the card and adds a gold glow (used for winning cards).
 class FlipCard extends StatefulWidget {
-  const FlipCard({super.key, required this.faceUp, required this.card, required this.width});
+  const FlipCard({super.key, required this.faceUp, required this.card, required this.width, this.highlight = false});
   final bool faceUp;
   final Card card;
   final double width;
+  final bool highlight;
 
   @override
   State<FlipCard> createState() => _FlipCardState();
@@ -367,7 +390,10 @@ class _FlipCardState extends State<FlipCard> with SingleTickerProviderStateMixin
   void didUpdateWidget(covariant FlipCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.faceUp != oldWidget.faceUp) {
-      if (widget.faceUp) {
+      final instant = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      if (instant) {
+        _c.value = widget.faceUp ? 1 : 0;
+      } else if (widget.faceUp) {
         _c.forward();
       } else {
         _c.reverse();
@@ -383,17 +409,28 @@ class _FlipCardState extends State<FlipCard> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) {
-        final angle = (1 - Curves.easeInOut.transform(_c.value)) * math.pi;
-        final showFace = angle < math.pi / 2;
-        return Transform(
-          alignment: Alignment.center,
-          transform: Matrix4.identity()..setEntry(3, 2, 0.0015)..rotateY(showFace ? angle : math.pi - angle),
-          child: PlayingCard(card: showFace ? widget.card : null, width: widget.width),
-        );
-      },
+    return AnimatedSlide(
+      offset: widget.highlight ? const Offset(0, -0.12) : Offset.zero,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutBack,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) {
+          final v = Curves.easeInOut.transform(_c.value);
+          final angle = (1 - v) * math.pi;
+          final showFace = angle < math.pi / 2;
+          // A small lift in the middle of the turn makes the flip read as a physical card.
+          final bump = 1 + 0.08 * math.sin(v * math.pi);
+          return Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.0015)
+              ..scaleByDouble(bump, bump, 1, 1)
+              ..rotateY(showFace ? angle : math.pi - angle),
+            child: PlayingCard(card: showFace ? widget.card : null, width: widget.width, highlight: widget.highlight && showFace),
+          );
+        },
+      ),
     );
   }
 }

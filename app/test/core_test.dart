@@ -26,17 +26,38 @@ void main() {
       }
     });
 
-    test('A-2-3 is the lowest straight and K-A-2 does not wrap', () {
+    test('A-2-3 is the second-highest sequence: below A-K-Q, above K-Q-J; K-A-2 does not wrap', () {
+      final akq = h([c(14), c(13, 1), c(12, 2)]);
       final a23 = h([c(14), c(2, 1), c(3, 2)]);
+      final kqj = h([c(13), c(12, 1), c(11, 2)]);
+      final low = h([c(2), c(3, 1), c(4, 2)]);
       expect(a23.category, HandCategory.sequence);
-      expect(a23.tiebreak[0], 3);
-      expect(compareHands(h([c(2), c(3, 1), c(4, 2)]), a23), greaterThan(0));
+      expect(akq.category, HandCategory.sequence);
+      expect(compareHands(akq, a23), greaterThan(0), reason: 'A-K-Q beats A-2-3');
+      expect(compareHands(a23, kqj), greaterThan(0), reason: 'A-2-3 beats K-Q-J');
+      expect(compareHands(kqj, low), greaterThan(0), reason: 'K-Q-J beats 4-3-2');
+      expect(compareHands(a23, low), greaterThan(0), reason: 'A-2-3 is not the lowest');
       expect(h([c(13), c(14, 1), c(2, 2)]).category, HandCategory.highCard);
     });
 
-    test('Q-K-A is the highest sequence; pure sequence beats sequence', () {
-      expect(h([c(12), c(13, 1), c(14, 2)]).tiebreak[0], 14);
+    test('the same order holds for pure sequences, and pure sequence beats sequence', () {
+      final pureAkq = h([c(14, 1), c(13, 1), c(12, 1)]);
+      final pureA23 = h([c(14, 2), c(2, 2), c(3, 2)]);
+      final pureKqj = h([c(13, 3), c(12, 3), c(11, 3)]);
+      expect(pureA23.category, HandCategory.pureSequence);
+      expect(compareHands(pureAkq, pureA23), greaterThan(0));
+      expect(compareHands(pureA23, pureKqj), greaterThan(0));
       expect(compareHands(h([c(7), c(8), c(9)]), h([c(7), c(8, 1), c(9, 2)])), greaterThan(0));
+      // Every straight, ranked: exactly 12 distinct sequence values, A-K-Q on top and A-2-3 second.
+      final values = <int>{};
+      for (var top = 4; top <= 14; top++) {
+        values.add(h([c(top), c(top - 1, 1), c(top - 2, 2)]).tiebreak[0]);
+      }
+      values.add(h([c(14), c(2, 1), c(3, 2)]).tiebreak[0]);
+      final sorted = values.toList()..sort();
+      expect(sorted.length, 12);
+      expect(sorted.last, h([c(14), c(13, 1), c(12, 2)]).tiebreak[0]);
+      expect(sorted[sorted.length - 2], h([c(14), c(2, 1), c(3, 2)]).tiebreak[0]);
     });
 
     test('trail of aces beats trail of kings; pair tie-breaks by kicker', () {
@@ -226,7 +247,14 @@ void main() {
         t.startRound();
         var guard = 0;
         while (t.phase != TablePhase.matchOver && guard++ < 2000000) {
-          if (t.phase == TablePhase.playing) {
+          if (t.phase == TablePhase.playing && t.pendingSideShow != null) {
+            // Someone asked for a Side Show: the asked player answers at random.
+            final target = t.seats[t.pendingSideShow!.toSeat]!;
+            final accept = pick.nextBool();
+            final res = t.applyAction(target.playerId, GameAction(accept ? ActionType.acceptSideShow : ActionType.rejectSideShow), 'ss$seed-$guard');
+            expect(res.ok, isTrue);
+            expect(t.totalChipsInPlay(), start);
+          } else if (t.phase == TablePhase.playing) {
             final seat = t.seats[t.turnSeat]!;
             final actions = t.viewFor(seat.playerId).allowedActions;
             final type = actions[pick.nextInt(actions.length)];

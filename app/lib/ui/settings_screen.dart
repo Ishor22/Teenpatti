@@ -28,16 +28,35 @@ class SettingsScreen extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 SwitchListTile(
+                  key: const ValueKey('music-switch'),
+                  title: const Text('Music', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Original background music loop', style: TextStyle(color: TpColors.muted)),
+                  value: settings.music,
+                  onChanged: (v) => settings.setMusic(v),
+                ),
+                _VolumeRow(
+                  key: const ValueKey('music-volume'),
+                  label: 'Music volume',
+                  icon: Icons.music_note,
+                  value: settings.musicVolume,
+                  enabled: settings.music,
+                  onChanged: (v) => settings.setMusicVolume(v),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('sfx-switch'),
                   title: const Text('Sound effects', style: TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: const Text('Dealing, chips, turn and win sounds', style: TextStyle(color: TpColors.muted)),
+                  subtitle: const Text('Cards, chips, Side Show, turn and win sounds', style: TextStyle(color: TpColors.muted)),
                   value: settings.sound,
                   onChanged: (v) => settings.setSound(v),
                 ),
-                SwitchListTile(
-                  title: const Text('Music', style: TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: const Text('Quiet background music at the table', style: TextStyle(color: TpColors.muted)),
-                  value: settings.music,
-                  onChanged: (v) => settings.setMusic(v),
+                _VolumeRow(
+                  key: const ValueKey('sfx-volume'),
+                  label: 'Effects volume',
+                  icon: Icons.volume_up,
+                  value: settings.sfxVolume,
+                  enabled: settings.sound,
+                  onChanged: (v) => settings.setSfxVolume(v),
+                  onChangeEnd: (_) => settings.play(Sfx.chaal),
                 ),
                 SwitchListTile(
                   title: const Text('Vibration', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -120,6 +139,40 @@ class TpButtonLike extends StatelessWidget {
       ),
       onPressed: onTap,
       child: Text(label),
+    );
+  }
+}
+
+/// A labelled volume slider with the value in percent.
+class _VolumeRow extends StatelessWidget {
+  const _VolumeRow({super.key, required this.label, required this.icon, required this.value, required this.enabled, required this.onChanged, this.onChangeEnd});
+  final String label;
+  final IconData icon;
+  final double value;
+  final bool enabled;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChangeEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 16, right: 8),
+      child: Row(children: [
+        Icon(icon, size: 20, color: enabled ? TpColors.gold : TpColors.muted),
+        const SizedBox(width: 10),
+        SizedBox(width: 120, child: Text(label, style: TextStyle(color: enabled ? Colors.white : TpColors.muted))),
+        Expanded(
+          child: Slider(
+            value: value,
+            divisions: 20,
+            label: '${(value * 100).round()}%',
+            activeColor: TpColors.gold,
+            onChanged: enabled ? onChanged : null,
+            onChangeEnd: onChangeEnd,
+          ),
+        ),
+        SizedBox(width: 44, child: Text('${(value * 100).round()}%', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700))),
+      ]),
     );
   }
 }

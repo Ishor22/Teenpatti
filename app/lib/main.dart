@@ -15,12 +15,42 @@ Future<void> main() async {
   final store = await PreferencesStore.open();
   final settings = AppSettings(store)..load();
   runApp(TeenPattiApp(store: store, settings: settings));
+  // Load the common effects and start the music loop after the first frame, so start-up stays fast.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    settings.preload();
+    settings.startMusic();
+  });
 }
 
-class TeenPattiApp extends StatelessWidget {
+class TeenPattiApp extends StatefulWidget {
   const TeenPattiApp({super.key, required this.store, required this.settings});
   final PreferencesStore store;
   final AppSettings settings;
+
+  @override
+  State<TeenPattiApp> createState() => _TeenPattiAppState();
+}
+
+/// Pauses music and effects while the app is in the background, and resumes them when it returns.
+class _TeenPattiAppState extends State<TeenPattiApp> with WidgetsBindingObserver {
+  PreferencesStore get store => widget.store;
+  AppSettings get settings => widget.settings;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => settings.onLifecycle(state);
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    settings.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

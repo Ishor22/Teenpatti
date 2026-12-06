@@ -13,6 +13,8 @@ class TpColors {
   static const orange = Color(0xFFF07A1E);
   static const grey = Color(0xFF4A4456);
   static const danger = Color(0xFFB8262D);
+  static const allIn = Color(0xFF8E3FC2);
+  static const sideShow = Color(0xFF16808C);
   static const text = Color(0xFFF7F1E6);
   static const muted = Color(0xFFBFB3C9);
   static const cardRed = Color(0xFFB0141C);

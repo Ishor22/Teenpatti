@@ -30,7 +30,7 @@ Future<PracticeController> _pumpTable(WidgetTester tester, Size size, {int seed 
     home: TableScreen(controller: controller, settings: settings),
   ));
   // Let the deal animations and the first bot turns run.
-  for (var i = 0; i < 12; i++) {
+  for (var i = 0; i < 16; i++) {
     await tester.pump(const Duration(milliseconds: 250));
   }
   // Tear down after the test: stop the controller's timers so nothing is left pending.

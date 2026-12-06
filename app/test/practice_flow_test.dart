@@ -16,6 +16,9 @@ void main() {
       PracticeController? controller;
       PracticeChips.load(store).then((c) => chips = c);
       async.flushMicrotasks();
+      // A player who always packs loses one boot per hand; start short so the match ends in a few dozen hands.
+      chips!.setBalance(300);
+      async.flushMicrotasks();
       controller = PracticeController(chips: chips!, random: Random(11));
 
       final startingTotal = chips!.balance + PracticeChips.startingBalance * 4;

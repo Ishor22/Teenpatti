@@ -44,11 +44,18 @@ HandValue evaluateHand(List<Card> cards) {
   return HandValue(HandCategory.highCard, ranks);
 }
 
-/// Top card of a straight, or 0. Ace is high (Q K A) or low (A 2 3, top card 3). K A 2 does not wrap.
+/// Rank value of a straight for comparison, or 0 when the cards are not a straight.
+///
+/// Sequence order, highest first: A-K-Q (15), A-2-3 (14), K-Q-J (13), Q-J-10 (12) ... 4-3-2 (4).
+/// A-2-3 is the second-highest sequence, as in common Teen Patti rules. K-A-2 does not wrap.
+const int sequenceAkq = 15;
+const int sequenceA23 = 14;
+
 int _straightHighCard(List<int> d) {
   final a = d[0], b = d[1], c = d[2];
   if (a == b || b == c) return 0;
-  if (a == 14 && b == 3 && c == 2) return 3;
+  if (a == 14 && b == 13 && c == 12) return sequenceAkq;
+  if (a == 14 && b == 3 && c == 2) return sequenceA23;
   if (a - b == 1 && b - c == 1) return a;
   return 0;
 }
