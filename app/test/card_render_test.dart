@@ -9,14 +9,16 @@ import 'package:teenpatti/ui/theme.dart';
 import 'fonts_setup.dart';
 
 /// All 52 cards: every rank with every suit.
-List<Card> allCards() => [for (var suit = 0; suit < 4; suit++) for (var rank = 2; rank <= 14; rank++) Card(rank, suit)];
+List<Card> allCards() => [
+  for (var suit = 0; suit < 4; suit++)
+    for (var rank = 2; rank <= 14; rank++) Card(rank, suit),
+];
 
 void main() {
   setUpAll(loadRoboto);
 
   test('every rank has the right label (2..10, J, Q, K, A)', () {
-    expect([for (var r = 2; r <= 14; r++) rankLabel(r)],
-        ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']);
+    expect([for (var r = 2; r <= 14; r++) rankLabel(r)], ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']);
   });
 
   test('hearts and diamonds are red, clubs and spades are black, for all 52 cards', () {
@@ -49,16 +51,24 @@ void main() {
 
   testWidgets('every card renders at the same proportions and never overflows its box', (tester) async {
     for (final width in [36.0, 60.0, 96.0]) {
-      await tester.pumpWidget(MaterialApp(
-        theme: teenPattiTheme(),
-        home: Scaffold(
-          body: Center(
-            child: Wrap(
-              children: [for (final card in allCards()) Padding(padding: const EdgeInsets.all(2), child: PlayingCard(card: card, width: width))],
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: teenPattiTheme(),
+          home: Scaffold(
+            body: Center(
+              child: Wrap(
+                children: [
+                  for (final card in allCards())
+                    Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: PlayingCard(card: card, width: width),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
-      ));
+      );
       expect(tester.takeException(), isNull, reason: 'no layout or paint errors at width $width');
       final count = find.byType(PlayingCard).evaluate().length;
       expect(count, 52);
@@ -71,7 +81,11 @@ void main() {
   });
 
   testWidgets('a card back renders without errors', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: PlayingCard(width: 80)))));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: Center(child: PlayingCard(width: 80))),
+      ),
+    );
     expect(tester.takeException(), isNull);
     expect(tester.getSize(find.byType(PlayingCard)).height, closeTo(80 * cardAspect, 0.001));
   });
@@ -80,21 +94,19 @@ void main() {
     tester.view.physicalSize = const ui.Size(1100, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: teenPattiTheme(),
-      home: Scaffold(
-        backgroundColor: TpColors.background,
-        body: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [for (final card in allCards()) PlayingCard(card: card, width: 76)],
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: teenPattiTheme(),
+        home: Scaffold(
+          backgroundColor: TpColors.background,
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Wrap(spacing: 10, runSpacing: 10, children: [for (final card in allCards()) PlayingCard(card: card, width: 76)]),
           ),
         ),
       ),
-    ));
+    );
     await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/cards_all_52.png'));
   });
 }

@@ -15,7 +15,13 @@ class Card {
   @override
   String toString() {
     const suits = ['S', 'H', 'D', 'C'];
-    final r = switch (rank) { 11 => 'J', 12 => 'Q', 13 => 'K', 14 => 'A', _ => '$rank' };
+    final r = switch (rank) {
+      11 => 'J',
+      12 => 'Q',
+      13 => 'K',
+      14 => 'A',
+      _ => '$rank',
+    };
     return '$r${suits[suit]}';
   }
 }

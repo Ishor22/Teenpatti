@@ -150,8 +150,11 @@ void main() {
       controller.resetChips();
       async.flushMicrotasks();
       expect(chips!.balance, PracticeChips.startingBalance);
-      expect(controller.table!.seatOf(PracticeController.youId)!.chips, PracticeChips.startingBalance,
-          reason: 'the new match starts with the reset chips');
+      expect(
+        controller.table!.seatOf(PracticeController.youId)!.chips,
+        PracticeChips.startingBalance,
+        reason: 'the new match starts with the reset chips',
+      );
       controller.leave();
       async.flushMicrotasks();
       expect(chips!.balance, PracticeChips.startingBalance, reason: 'leaving does not save old table chips over the reset');

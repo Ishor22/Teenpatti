@@ -321,7 +321,10 @@ void main() {
           if (pending != null) {
             final s = t.seats[pending.toSeat]!;
             final accept = botAcceptsSideShow(ownCards: s.cards, random: rng.nextDouble);
-            expect(t.applyAction(s.playerId, GameAction(accept ? ActionType.acceptSideShow : ActionType.rejectSideShow), 'ss$seed-$guard').ok, isTrue);
+            expect(
+              t.applyAction(s.playerId, GameAction(accept ? ActionType.acceptSideShow : ActionType.rejectSideShow), 'ss$seed-$guard').ok,
+              isTrue,
+            );
             continue;
           }
           final seat = t.seats[t.turnSeat]!;

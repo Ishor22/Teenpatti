@@ -24,11 +24,13 @@ Future<PracticeController> _pumpTable(WidgetTester tester, Size size, {int seed 
   final chips = await PracticeChips.load(store);
   final controller = PracticeController(chips: chips, random: Random(seed));
   final settings = AppSettings(store)..load();
-  await tester.pumpWidget(MaterialApp(
-    debugShowCheckedModeBanner: false,
-    theme: teenPattiTheme(),
-    home: TableScreen(controller: controller, settings: settings),
-  ));
+  await tester.pumpWidget(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: teenPattiTheme(),
+      home: TableScreen(controller: controller, settings: settings),
+    ),
+  );
   // Let the deal animations and the first bot turns run.
   for (var i = 0; i < 16; i++) {
     await tester.pump(const Duration(milliseconds: 250));

@@ -2,6 +2,9 @@ import 'dart:ui' show Offset, Rect, Size;
 
 import 'playing_card.dart' show cardAspect;
 
+/// Where a player sits on the oval. Opponents fill these clockwise from you, depending on how many there are.
+enum SeatPos { human, middleLeft, topLeft, topCentre, topRight, middleRight }
+
 /// Every table position is derived from the real available size, so the layout fits any landscape phone,
 /// tablet or ultra-wide screen. Sizes use a unit [u] that is limited by both height and width, so a
 /// very wide screen does not spread the seats apart and a tall screen does not push them off the edges.
@@ -115,6 +118,49 @@ class TableMetrics {
 
   /// Your seat for overlap checks: the info block and the cards together.
   Rect get humanSeat => Rect.fromLTRB(humanInfo.left, humanCards.top, humanCards.right, humanCards.bottom);
+
+  /// Opponent positions, clockwise from you, for 1 to 4 bots. Every layout is symmetric about the centre line.
+  static List<SeatPos> opponentPositions(int bots) => switch (bots) {
+    1 => const [SeatPos.topCentre],
+    2 => const [SeatPos.topLeft, SeatPos.topRight],
+    3 => const [SeatPos.middleLeft, SeatPos.topCentre, SeatPos.middleRight],
+    4 => const [SeatPos.middleLeft, SeatPos.topLeft, SeatPos.topRight, SeatPos.middleRight],
+    _ => throw ArgumentError('bots must be 1..4'),
+  };
+
+  /// Opposite you, at the top: a compact sideways block (avatar and details, cards beside them) so it clears the pot.
+  double get topCentreHeight {
+    final text = seatNameSize * 1.5 + seatChipsSize * 1.5 + seatBadgeSize * 2.3;
+    final tallest = [opponentAvatar, text, opponentCardWidth * cardAspect].reduce((a, b) => a > b ? a : b);
+    return tallest * 1.05;
+  }
+
+  double get topCentreWidth => opponentAvatar * 1.25 + u * 0.3 + seatGap * 2 + fannedWidth(opponentCardWidth);
+
+  Rect get topCentreSeat =>
+      Rect.fromCenter(center: Offset(w / 2, topBarHeight + u * 0.01 + topCentreHeight / 2), width: topCentreWidth, height: topCentreHeight);
+
+  /// With someone sitting top centre, the status pill moves up into the free middle of the top bar.
+  Rect statusPillFor(int bots) => opponentPositions(bots).contains(SeatPos.topCentre)
+      ? Rect.fromCenter(center: Offset(w * 0.5, topBarHeight * 0.5), width: u * 0.5, height: topBarHeight * 0.7)
+      : statusPill;
+
+  Rect seatRectAt(SeatPos p) => switch (p) {
+    SeatPos.human => humanSeat,
+    SeatPos.middleLeft => middleLeftSeat,
+    SeatPos.topLeft => topLeftSeat,
+    SeatPos.topCentre => topCentreSeat,
+    SeatPos.topRight => topRightSeat,
+    SeatPos.middleRight => middleRightSeat,
+  };
+
+  /// Where a position's chips leave from: the opponent's avatar, or your cards for your own chips.
+  Offset seatPointAt(SeatPos p) {
+    if (p == SeatPos.human) return humanCards.center;
+    final r = seatRectAt(p);
+    if (p == SeatPos.topCentre) return Offset(r.left + opponentAvatar * 0.625, r.center.dy);
+    return Offset(r.center.dx, r.top + opponentAvatar / 2);
+  }
 
   /// Every seat slot in order: human, middle-left, top-left, top-right, middle-right.
   List<Rect> get seatRects => [humanSeat, middleLeftSeat, topLeftSeat, topRightSeat, middleRightSeat];

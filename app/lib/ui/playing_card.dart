@@ -11,12 +11,12 @@ const double cardAspect = 1.4;
 
 /// Rank label printed on the card: 2..10, then J, Q, K, A.
 String rankLabel(int rank) => switch (rank) {
-      11 => 'J',
-      12 => 'Q',
-      13 => 'K',
-      14 => 'A',
-      _ => '$rank',
-    };
+  11 => 'J',
+  12 => 'Q',
+  13 => 'K',
+  14 => 'A',
+  _ => '$rank',
+};
 
 /// Suit names in the order used by the core: 0=spades, 1=hearts, 2=diamonds, 3=clubs.
 const List<String> suitNames = ['spades', 'hearts', 'diamonds', 'clubs'];
@@ -93,42 +93,52 @@ List<Offset> pipLayout(int rank) {
     case 5:
       return [const Offset(l, 0.12), const Offset(r, 0.12), const Offset(c, 0.5), const Offset(l, 0.88), const Offset(r, 0.88)];
     case 6:
-      return [
-        const Offset(l, 0.12), const Offset(r, 0.12),
-        const Offset(l, 0.5), const Offset(r, 0.5),
-        const Offset(l, 0.88), const Offset(r, 0.88),
-      ];
+      return [const Offset(l, 0.12), const Offset(r, 0.12), const Offset(l, 0.5), const Offset(r, 0.5), const Offset(l, 0.88), const Offset(r, 0.88)];
     case 7:
       return [
-        const Offset(l, 0.12), const Offset(r, 0.12),
+        const Offset(l, 0.12),
+        const Offset(r, 0.12),
         const Offset(c, 0.31),
-        const Offset(l, 0.5), const Offset(r, 0.5),
-        const Offset(l, 0.88), const Offset(r, 0.88),
+        const Offset(l, 0.5),
+        const Offset(r, 0.5),
+        const Offset(l, 0.88),
+        const Offset(r, 0.88),
       ];
     case 8:
       return [
-        const Offset(l, 0.12), const Offset(r, 0.12),
+        const Offset(l, 0.12),
+        const Offset(r, 0.12),
         const Offset(c, 0.31),
-        const Offset(l, 0.5), const Offset(r, 0.5),
+        const Offset(l, 0.5),
+        const Offset(r, 0.5),
         const Offset(c, 0.69),
-        const Offset(l, 0.88), const Offset(r, 0.88),
+        const Offset(l, 0.88),
+        const Offset(r, 0.88),
       ];
     case 9:
       return [
-        const Offset(l, 0.1), const Offset(r, 0.1),
-        const Offset(l, 0.36), const Offset(r, 0.36),
+        const Offset(l, 0.1),
+        const Offset(r, 0.1),
+        const Offset(l, 0.36),
+        const Offset(r, 0.36),
         const Offset(c, 0.5),
-        const Offset(l, 0.64), const Offset(r, 0.64),
-        const Offset(l, 0.9), const Offset(r, 0.9),
+        const Offset(l, 0.64),
+        const Offset(r, 0.64),
+        const Offset(l, 0.9),
+        const Offset(r, 0.9),
       ];
     default: // 10
       return [
-        const Offset(l, 0.08), const Offset(r, 0.08),
+        const Offset(l, 0.08),
+        const Offset(r, 0.08),
         const Offset(c, 0.2),
-        const Offset(l, 0.3), const Offset(r, 0.3),
-        const Offset(l, 0.7), const Offset(r, 0.7),
+        const Offset(l, 0.3),
+        const Offset(r, 0.3),
+        const Offset(l, 0.7),
+        const Offset(r, 0.7),
         const Offset(c, 0.8),
-        const Offset(l, 0.92), const Offset(r, 0.92),
+        const Offset(l, 0.92),
+        const Offset(r, 0.92),
       ];
   }
 }
@@ -165,13 +175,7 @@ class _FacePainter extends CustomPainter {
     final rankPainter = TextPainter(
       text: TextSpan(
         text: rankLabel(card.rank),
-        style: TextStyle(
-          color: ink,
-          fontSize: w * 0.3,
-          fontWeight: FontWeight.w800,
-          height: 1,
-          fontFamily: 'Roboto',
-        ),
+        style: TextStyle(color: ink, fontSize: w * 0.3, fontWeight: FontWeight.w800, height: 1, fontFamily: 'Roboto'),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
@@ -294,10 +298,7 @@ class PlayingCard extends StatelessWidget {
           if (highlight) BoxShadow(color: const Color(0xFFFFD166).withValues(alpha: 0.7), blurRadius: 14, spreadRadius: 1),
         ],
       ),
-      child: CustomPaint(
-        size: Size(width, height),
-        painter: card == null ? _BackPainter() : _FacePainter(card!),
-      ),
+      child: CustomPaint(size: Size(width, height), painter: card == null ? _BackPainter() : _FacePainter(card!)),
     );
   }
 }
@@ -466,7 +467,12 @@ class Avatar extends StatelessWidget {
       ),
       child: Text(
         initials,
-        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: size * 0.36, shadows: const [Shadow(blurRadius: 2, color: Colors.black54)]),
+        style: TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w900,
+          fontSize: size * 0.36,
+          shadows: const [Shadow(blurRadius: 2, color: Colors.black54)],
+        ),
       ),
     );
   }

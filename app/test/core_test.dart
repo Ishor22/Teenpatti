@@ -138,8 +138,7 @@ void main() {
       final replay = t.applyAction(mover, const GameAction(ActionType.chaal), 'same');
       expect(replay.duplicate, isTrue);
       expect(t.pot, pot);
-      expect(t.applyAction(mover, const GameAction(ActionType.pack), 'stale', expectedVersion: t.version - 1).error,
-          ActionError.versionMismatch);
+      expect(t.applyAction(mover, const GameAction(ActionType.pack), 'stale', expectedVersion: t.version - 1).error, ActionError.versionMismatch);
     });
 
     test('raise must exceed the stake and stay within the cap', () {
@@ -314,13 +313,20 @@ void main() {
         t.startRound();
         final view = t.viewFor('a');
         final r1 = Random(i * 7 + 3);
-        if (chooseBotAction(ownCards: cards, seen: false, chips: 1000, view: view,
-                random: () => r1.nextInt(1000) / 1000.0, personality: bold).type == ActionType.seen) {
+        if (chooseBotAction(ownCards: cards, seen: false, chips: 1000, view: view, random: () => r1.nextInt(1000) / 1000.0, personality: bold).type ==
+            ActionType.seen) {
           blindBold++;
         }
         final r2 = Random(i * 7 + 3);
-        if (chooseBotAction(ownCards: cards, seen: false, chips: 1000, view: view,
-                random: () => r2.nextInt(1000) / 1000.0, personality: careful).type == ActionType.seen) {
+        if (chooseBotAction(
+              ownCards: cards,
+              seen: false,
+              chips: 1000,
+              view: view,
+              random: () => r2.nextInt(1000) / 1000.0,
+              personality: careful,
+            ).type ==
+            ActionType.seen) {
           blindCareful++;
         }
       }

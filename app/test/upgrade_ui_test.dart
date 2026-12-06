@@ -35,11 +35,13 @@ Future<_Rig> _openTable(WidgetTester tester, {int seed = 5, int? startingChips})
   if (startingChips != null) await chips.setBalance(startingChips);
   final controller = PracticeController(chips: chips, random: Random(seed));
   final settings = AppSettings(store)..load();
-  await tester.pumpWidget(MaterialApp(
-    debugShowCheckedModeBanner: false,
-    theme: teenPattiTheme(),
-    home: TableScreen(controller: controller, settings: settings),
-  ));
+  await tester.pumpWidget(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: teenPattiTheme(),
+      home: TableScreen(controller: controller, settings: settings),
+    ),
+  );
   for (var i = 0; i < 8 && controller.stage != PracticeStage.playing; i++) {
     await tester.pump(const Duration(milliseconds: 250));
   }
@@ -132,7 +134,12 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = await tester.runAsync(PreferencesStore.open) as PreferencesStore;
       final settings = AppSettings(store)..load();
-      await tester.pumpWidget(MaterialApp(theme: teenPattiTheme(), home: SettingsScreen(settings: settings, store: store)));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: teenPattiTheme(),
+          home: SettingsScreen(settings: settings, store: store),
+        ),
+      );
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('music-switch')), findsOneWidget);
@@ -287,7 +294,12 @@ void main() {
     final chips = await PracticeChips.load(store);
     final controller = PracticeController(chips: chips, random: Random(2));
     final settings = AppSettings(store)..load();
-    await tester.pumpWidget(MaterialApp(theme: teenPattiTheme(), home: TableScreen(controller: controller, settings: settings)));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: teenPattiTheme(),
+        home: TableScreen(controller: controller, settings: settings),
+      ),
+    );
     // Stop in the middle of the deal: cards in flight, deal sounds queued.
     await tester.pump(const Duration(milliseconds: 1400));
     await tester.pump(const Duration(milliseconds: 300));
@@ -308,10 +320,15 @@ void main() {
     final chips = await PracticeChips.load(store);
     final controller = PracticeController(chips: chips, random: Random(2));
     final settings = AppSettings(store)..load();
-    await tester.pumpWidget(MediaQuery(
-      data: const MediaQueryData(size: Size(915, 412), disableAnimations: true),
-      child: MaterialApp(theme: teenPattiTheme(), home: TableScreen(controller: controller, settings: settings)),
-    ));
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: Size(915, 412), disableAnimations: true),
+        child: MaterialApp(
+          theme: teenPattiTheme(),
+          home: TableScreen(controller: controller, settings: settings),
+        ),
+      ),
+    );
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 250));
     }

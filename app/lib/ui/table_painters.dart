@@ -30,11 +30,7 @@ class RoomPainter extends CustomPainter {
     canvas.drawRect(
       rect,
       Paint()
-        ..shader = RadialGradient(
-          radius: 1.05,
-          colors: [const Color(0x00000000), const Color(0xAA000000)],
-          stops: const [0.6, 1],
-        ).createShader(rect),
+        ..shader = RadialGradient(radius: 1.05, colors: [const Color(0x00000000), const Color(0xAA000000)], stops: const [0.6, 1]).createShader(rect),
     );
   }
 
@@ -129,7 +125,12 @@ class ConfettiPainter extends CustomPainter {
   final int count;
 
   static const List<Color> _palette = [
-    Color(0xFFFFD166), Color(0xFFFFF0B8), Color(0xFFC62330), Color(0xFF2E9E55), Color(0xFFFFFFFF), Color(0xFF2D6BD9),
+    Color(0xFFFFD166),
+    Color(0xFFFFF0B8),
+    Color(0xFFC62330),
+    Color(0xFF2E9E55),
+    Color(0xFFFFFFFF),
+    Color(0xFF2D6BD9),
   ];
 
   @override

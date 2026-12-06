@@ -31,8 +31,10 @@ class TpScaffold extends StatelessWidget {
                         icon: const Icon(Icons.arrow_back_rounded, color: TpColors.text),
                       ),
                       const SizedBox(width: 4),
-                      Text(title.toUpperCase(),
-                          style: const TextStyle(color: TpColors.gold, fontWeight: FontWeight.w900, letterSpacing: 2.5, fontSize: 20)),
+                      Text(
+                        title.toUpperCase(),
+                        style: const TextStyle(color: TpColors.gold, fontWeight: FontWeight.w900, letterSpacing: 2.5, fontSize: 20),
+                      ),
                       const Spacer(),
                       ...actions,
                     ],

@@ -96,7 +96,10 @@ void main() {
 
   test('the iOS app is landscape-only on iPhone', () {
     final plist = File('ios/Runner/Info.plist').readAsStringSync();
-    final iphone = plist.substring(plist.indexOf('<key>UISupportedInterfaceOrientations</key>'), plist.indexOf('<key>UISupportedInterfaceOrientations~ipad</key>'));
+    final iphone = plist.substring(
+      plist.indexOf('<key>UISupportedInterfaceOrientations</key>'),
+      plist.indexOf('<key>UISupportedInterfaceOrientations~ipad</key>'),
+    );
     expect(iphone, isNot(contains('Portrait')));
     expect(iphone, contains('LandscapeLeft'));
   });

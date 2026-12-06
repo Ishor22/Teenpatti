@@ -67,13 +67,7 @@ class ActionResult {
 }
 
 class Seat {
-  Seat({
-    required this.index,
-    required this.playerId,
-    required this.displayName,
-    required this.isBot,
-    required this.chips,
-  });
+  Seat({required this.index, required this.playerId, required this.displayName, required this.isBot, required this.chips});
 
   final int index;
   final String playerId;
@@ -82,8 +76,10 @@ class Seat {
   int chips;
   SeatStatus status = SeatStatus.active;
   bool seen = false;
+
   /// True once the player has put in all their chips this hand. They stay in the hand but no longer bet.
   bool allIn = false;
+
   /// Chips this player put into the pot this hand (boot included).
   int contributed = 0;
   List<Card> cards = [];
@@ -123,11 +119,14 @@ class RoundResult {
   });
   final int roundNumber;
   final int pot;
+
   /// Total won per seat across all pots.
   final List<RoundWinner> winners;
+
   /// Hands revealed at a showdown. Empty when the hand ended by packing.
   final List<RevealedHand> revealed;
   final RoundEndReason reason;
+
   /// Main pot first, then side pots. Empty when the hand ended by packing (one pot, one winner).
   final List<PotResult> pots;
 }
@@ -140,14 +139,7 @@ class SideShowRequest {
 
 /// What happened in the last Side Show. Cards are included only in the views of the two players involved.
 class SideShowOutcome {
-  SideShowOutcome({
-    required this.fromSeat,
-    required this.toSeat,
-    required this.accepted,
-    this.loserSeat,
-    this.fromCards,
-    this.toCards,
-  });
+  SideShowOutcome({required this.fromSeat, required this.toSeat, required this.accepted, this.loserSeat, this.fromCards, this.toCards});
   final int fromSeat;
   final int toSeat;
   final bool accepted;
@@ -157,9 +149,7 @@ class SideShowOutcome {
 }
 
 class Table {
-  Table(this.config, this._randomInt)
-      : seats = List<Seat?>.filled(config.maxSeats, null),
-        _stake = config.boot {
+  Table(this.config, this._randomInt) : seats = List<Seat?>.filled(config.maxSeats, null), _stake = config.boot {
     if (config.boot <= 0) throw ArgumentError('boot must be positive');
     if (config.maxStake < config.boot) throw ArgumentError('maxStake must be >= boot');
     if (config.maxSeats < 2 || config.maxSeats > 5) throw ArgumentError('maxSeats must be 2..5');
@@ -174,17 +164,22 @@ class Table {
   int version = 0;
   int roundNumber = 0;
   int dealer = 0;
+
   /// Seat whose turn it is, or -1.
   int turnSeat = -1;
   int _stake;
   int pot = 0;
   RoundResult? lastResult;
+
   /// A Side Show waiting for the other player's answer. While set, only that player may accept or reject.
   SideShowRequest? pendingSideShow;
+
   /// The most recent Side Show of this hand, kept for display.
   SideShowOutcome? lastSideShow;
+
   /// Chips of players who left the table, so no chips vanish.
   final Map<String, int> departed = {};
+
   /// Sum of every buy-in ever seated. Chips in play must always equal this.
   int totalBuyIns = 0;
 
@@ -399,29 +394,26 @@ class Table {
       if (lastResult != null && lastResult!.revealed.any((r) => r.seat == seat.index)) {
         cards = List.of(seat.cards);
       }
-      views.add(SeatView(
-        index: seat.index,
-        playerId: seat.playerId,
-        displayName: seat.displayName,
-        isBot: seat.isBot,
-        chips: seat.chips,
-        packed: seat.status == SeatStatus.packed,
-        seen: seat.seen,
-        allIn: seat.allIn,
-        contributed: seat.contributed,
-        cardCount: seat.cards.length,
-        cards: cards,
-      ));
+      views.add(
+        SeatView(
+          index: seat.index,
+          playerId: seat.playerId,
+          displayName: seat.displayName,
+          isBot: seat.isBot,
+          chips: seat.chips,
+          packed: seat.status == SeatStatus.packed,
+          seen: seat.seen,
+          allIn: seat.allIn,
+          contributed: seat.contributed,
+          cardCount: seat.cards.length,
+          cards: cards,
+        ),
+      );
     }
     // A Side Show is private: only its two players see the cards that were compared.
     SideShowOutcome? sideShow = lastSideShow;
     if (sideShow != null && viewer != null && viewer.index != sideShow.fromSeat && viewer.index != sideShow.toSeat) {
-      sideShow = SideShowOutcome(
-        fromSeat: sideShow.fromSeat,
-        toSeat: sideShow.toSeat,
-        accepted: sideShow.accepted,
-        loserSeat: sideShow.loserSeat,
-      );
+      sideShow = SideShowOutcome(fromSeat: sideShow.fromSeat, toSeat: sideShow.toSeat, accepted: sideShow.accepted, loserSeat: sideShow.loserSeat);
     }
     return TableView(
       phase: phase,
@@ -587,7 +579,9 @@ class Table {
       winners: [RoundWinner(winner.index, winner.playerId, share)],
       revealed: const [],
       reason: RoundEndReason.lastOneStanding,
-      pots: [PotResult(amount: share, eligibleSeats: [winner.index], winners: [RoundWinner(winner.index, winner.playerId, share)])],
+      pots: [
+        PotResult(amount: share, eligibleSeats: [winner.index], winners: [RoundWinner(winner.index, winner.playerId, share)]),
+      ],
     );
     pot = 0;
     _endRound();
@@ -616,8 +610,7 @@ class Table {
         amount += upTo - below;
       }
       previous = level;
-      final eligible = contenders.where((s) => !s.allIn || s.contributed >= level).toList()
-        ..sort((a, b) => a.index.compareTo(b.index));
+      final eligible = contenders.where((s) => !s.allIn || s.contributed >= level).toList()..sort((a, b) => a.index.compareTo(b.index));
       if (eligible.isEmpty) {
         // Nobody still in the hand can win this layer: fold it into the pot below.
         if (pots.isNotEmpty) {
@@ -676,9 +669,8 @@ class Table {
       potResults.add(PotResult(amount: p.amount, eligibleSeats: [for (final s in p.eligible) s.index], winners: records));
     }
     if (distributed != pot) throw StateError('Payout $distributed does not match pot $pot');
-    final winnerRecords = [
-      for (final e in totals.entries) RoundWinner(e.key, seats[e.key]!.playerId, e.value),
-    ]..sort((a, b) => b.share.compareTo(a.share));
+    final winnerRecords = [for (final e in totals.entries) RoundWinner(e.key, seats[e.key]!.playerId, e.value)]
+      ..sort((a, b) => b.share.compareTo(a.share));
     lastResult = RoundResult(
       roundNumber: roundNumber,
       pot: pot,
@@ -700,9 +692,9 @@ class Table {
 
   /// Players still in the hand (including all-in players).
   List<Seat> _contenders() => [
-        for (final s in seats)
-          if (s != null && s.status == SeatStatus.active) s,
-      ];
+    for (final s in seats)
+      if (s != null && s.status == SeatStatus.active) s,
+  ];
 
   /// Next player who can still bet: in the hand and not all-in.
   int _nextBettorSeat(int from) {
@@ -756,6 +748,7 @@ class SeatView {
   final bool allIn;
   final int contributed;
   final int cardCount;
+
   /// Only for the viewer's own seat once seen, or for revealed showdown hands.
   final List<Card>? cards;
 }

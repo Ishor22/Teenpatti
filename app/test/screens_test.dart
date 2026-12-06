@@ -34,11 +34,13 @@ void main() {
       await _size(tester, size);
       final store = await _store(tester);
       final settings = AppSettings(store)..load();
-      await tester.pumpWidget(MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: teenPattiTheme(),
-        home: HomeScreen(store: store, settings: settings),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: teenPattiTheme(),
+          home: HomeScreen(store: store, settings: settings),
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull, reason: 'no overflow on the home screen');
       expect(find.text('TEEN PATTI'), findsOneWidget);
@@ -60,11 +62,13 @@ void main() {
       await _size(tester, size);
       final store = await _store(tester);
       final settings = AppSettings(store)..load();
-      await tester.pumpWidget(MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: teenPattiTheme(),
-        home: SettingsScreen(settings: settings, store: store),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: teenPattiTheme(),
+          home: SettingsScreen(settings: settings, store: store),
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
       expect(find.text('Sound effects'), findsOneWidget);
@@ -75,11 +79,7 @@ void main() {
 
     testWidgets('how to play screen shows the rules and example cards, without overflow: $tag', (tester) async {
       await _size(tester, size);
-      await tester.pumpWidget(MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: teenPattiTheme(),
-        home: const HowToPlayScreen(),
-      ));
+      await tester.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: teenPattiTheme(), home: const HowToPlayScreen()));
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
       expect(find.text('Goal'), findsOneWidget);
@@ -92,7 +92,12 @@ void main() {
     final store = await _store(tester);
     await tester.runAsync(() => store.setInt(PracticeChips.balanceKey, 120));
     final settings = AppSettings(store)..load();
-    await tester.pumpWidget(MaterialApp(theme: teenPattiTheme(), home: SettingsScreen(settings: settings, store: store)));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: teenPattiTheme(),
+        home: SettingsScreen(settings: settings, store: store),
+      ),
+    );
     await tester.pump();
     await tester.ensureVisible(find.textContaining('Reset chips'));
     await tester.tap(find.textContaining('Reset chips'));
@@ -107,11 +112,13 @@ void main() {
     await _size(tester, const Size(915, 412));
     final store = await _store(tester);
     final settings = AppSettings(store)..load();
-    await tester.pumpWidget(MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: teenPattiTheme(),
-      home: HomeScreen(store: store, settings: settings),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: teenPattiTheme(),
+        home: HomeScreen(store: store, settings: settings),
+      ),
+    );
     await tester.pump(const Duration(milliseconds: 300));
     await expectLater(find.byType(HomeScreen), matchesGoldenFile('goldens/home_915x412.png'));
     await tester.pumpWidget(const SizedBox());

@@ -11,7 +11,7 @@ class BotPersonality {
   final double blindPreference;
   final double showEagerness;
 
-  /// The four computer opponents in practice mode.
+  /// The computer opponents in practice mode. A game with N bots uses the first N.
   static const List<BotPersonality> practiceOpponents = [
     BotPersonality('Asha', 0.80, 0.20, 0.60, 0.70),
     BotPersonality('Ravi', 0.35, 0.80, 0.10, 0.20),
@@ -58,9 +58,11 @@ GameAction chooseBotAction({
     return strength >= threshold || roll < 0.15 ? const GameAction(ActionType.allIn) : const GameAction(ActionType.pack);
   }
 
-  // Pot pressure: 0 at the start of a hand, 1 once the pot reaches 40 boots. As the pot grows, bots look,
-  // compare (Show / Side Show) and fold more readily, so a hand cannot drag on with endless Chaal.
-  final pressure = (view.pot / (view.boot * 40)).clamp(0.0, 1.0);
+  // Pot pressure: 0 at the start of a hand, 1 once the pot reaches 8 boots per player at the table (40 boots
+  // with five players, 16 with two). As the pot grows, bots look, compare (Show / Side Show) and fold more
+  // readily, so a hand cannot drag on with endless Chaal at any table size.
+  final players = view.seats.whereType<SeatView>().length.clamp(2, 5);
+  final pressure = (view.pot / (view.boot * 8 * players)).clamp(0.0, 1.0);
 
   if (allowed.contains(ActionType.seen) && !seen) {
     var lookChance = strength >= 0.35 ? 0.6 : 0.3;
@@ -103,11 +105,7 @@ GameAction chooseBotAction({
 
 /// Whether a bot accepts a Side Show asked of it. Stronger hands accept more often; personality and a little
 /// randomness keep the four opponents from answering identically.
-bool botAcceptsSideShow({
-  required List<Card> ownCards,
-  required double Function() random,
-  BotPersonality? personality,
-}) {
+bool botAcceptsSideShow({required List<Card> ownCards, required double Function() random, BotPersonality? personality}) {
   final strength = handStrength(evaluateHand(ownCards));
   final aggression = personality?.aggression ?? 0.5;
   final caution = personality?.caution ?? 0.5;

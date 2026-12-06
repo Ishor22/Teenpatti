@@ -58,10 +58,7 @@ class _TeenPattiAppState extends State<TeenPattiApp> with WidgetsBindingObserver
       title: 'Teen Patti',
       debugShowCheckedModeBanner: false,
       theme: teenPattiTheme(),
-      routes: {
-        '/how-to-play': (_) => const HowToPlayScreen(),
-        '/about': (_) => const AboutScreen(),
-      },
+      routes: {'/how-to-play': (_) => const HowToPlayScreen(), '/about': (_) => const AboutScreen()},
       home: HomeScreen(store: store, settings: settings),
     );
   }

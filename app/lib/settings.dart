@@ -33,8 +33,10 @@ enum Sfx {
 
   /// File name without extension.
   final String file;
+
   /// Relative loudness, so chips, cards and chimes sit well together.
   final double gain;
+
   /// How many copies may play at once (cards are dealt in quick succession).
   final int voices;
 }
@@ -154,7 +156,8 @@ class AppSettings extends ChangeNotifier {
 
   /// Pauses music in the background and resumes it, following the user's settings, when the app returns.
   Future<void> onLifecycle(AppLifecycleState state) async {
-    final background = state == AppLifecycleState.paused ||
+    final background =
+        state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached;

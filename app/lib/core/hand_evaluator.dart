@@ -5,13 +5,13 @@ enum HandCategory { highCard, pair, colour, sequence, pureSequence, trail }
 
 extension HandCategoryName on HandCategory {
   String get label => switch (this) {
-        HandCategory.trail => 'Trail',
-        HandCategory.pureSequence => 'Pure sequence',
-        HandCategory.sequence => 'Sequence',
-        HandCategory.colour => 'Colour',
-        HandCategory.pair => 'Pair',
-        HandCategory.highCard => 'High card',
-      };
+    HandCategory.trail => 'Trail',
+    HandCategory.pureSequence => 'Pure sequence',
+    HandCategory.sequence => 'Sequence',
+    HandCategory.colour => 'Colour',
+    HandCategory.pair => 'Pair',
+    HandCategory.highCard => 'High card',
+  };
 }
 
 class HandValue {
