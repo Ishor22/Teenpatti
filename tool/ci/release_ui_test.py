@@ -1,0 +1,153 @@
+"""Drives the real release APK on an emulator through adb, reading the screen via the accessibility tree.
+
+Checks: start-up, landscape, music actually playing, every bot count (1-4) with the right number of players,
+a hand played to the result panel, chips saved, and chips + bot count surviving a force-stop and relaunch.
+Saves device screenshots for the store listing. Run: python3 -I release_ui_test.py <output dir>
+"""
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PKG = 'com.ishor22.teenpatti'
+OUT = sys.argv[1]
+
+
+def adb(*args, check=True):
+    return subprocess.run(['adb', *args], capture_output=True, text=True, check=check).stdout
+
+
+def nodes():
+    for _ in range(3):
+        adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', check=False)
+        xml = adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)
+        if xml.strip().startswith('<?xml'):
+            root = ET.fromstring(xml)
+            found = []
+            for n in root.iter('node'):
+                label = ' '.join(x for x in (n.get('text'), n.get('content-desc')) if x)
+                found.append((label, n.get('bounds')))
+            return found
+        time.sleep(1)
+    raise SystemExit('uiautomator dump failed')
+
+
+def find(pattern, ns=None):
+    rx = re.compile(pattern, re.S)
+    return [(label, b) for label, b in (ns or nodes()) if rx.search(label)]
+
+
+def wait_for(pattern, timeout=20):
+    end = time.time() + timeout
+    while time.time() < end:
+        hits = find(pattern)
+        if hits:
+            return hits
+        time.sleep(1)
+    labels = [label for label, _ in nodes() if label]
+    raise SystemExit(f'Timed out waiting for {pattern!r}. Visible: {labels[:60]}')
+
+
+def tap(node):
+    x1, y1, x2, y2 = map(int, re.findall(r'\d+', node[1]))
+    adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+def tap_if(pattern, ns):
+    hits = find(pattern, ns)
+    if hits:
+        tap(hits[0])
+    return bool(hits)
+
+
+def shot(name):
+    with open(f'{OUT}/{name}.png', 'wb') as f:
+        f.write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, check=True).stdout)
+
+
+def chips_on_home():
+    label = wait_for(r'Practice chips\s+\d+')[0][0]
+    return int(re.search(r'Practice chips\s+(\d+)', label).group(1))
+
+
+def launch():
+    adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity')
+    wait_for(r'Number of Bots', 40)
+
+
+def ok(msg):
+    print('OK  ', msg)
+
+
+launch()
+size = adb('shell', 'wm', 'size')
+time.sleep(3)
+shot('01_home')
+with open(f'{OUT}/01_home.png', 'rb') as f:
+    import struct
+    w, h = struct.unpack('>II', f.read()[16:24])
+assert w > h, f'not landscape: {w}x{h}'
+ok(f'start-up and landscape ({w}x{h}, {size.strip()})')
+assert find(r'Practice against 4 bots'), 'default should be 4 bots'
+assert chips_on_home() == 5000
+ok('fresh install: 4 bots selected, 5000 practice chips')
+
+# Music: the audio service lists an active player owned by the app.
+uid = re.search(r'uid:(\d+)', adb('shell', 'pm', 'list', 'packages', '-U', PKG)).group(1)
+audio = adb('shell', 'dumpsys', 'audio')
+mine = [line.strip() for line in audio.splitlines() if f'u/pid:{uid}' in line or f'uid:{uid}' in line]
+print('     audio players for uid', uid, *mine[:6], sep='\n       ')
+assert any('started' in line for line in mine), 'no started audio player for the app (music not playing)'
+ok('music is playing')
+
+screens = {4: '02_table_5_players', 2: '03_table_3_players', 1: '04_table_2_players'}
+for bots in [4, 1, 2, 3]:
+    tap(wait_for(rf'^{bots} Bots?\b')[0])
+    time.sleep(1)
+    assert find(rf'Practice against {bots} bots?\b'), f'selector did not switch to {bots}'
+    tap(wait_for(r'^PLAY$')[0])
+    wait_for(r'^POT$', 15)
+    time.sleep(4)
+    ns = nodes()
+    cpu = find(r'· CPU', ns)
+    assert len(cpu) == bots, f'expected {bots} bots on the table, saw {[c[0] for c in cpu]}'
+    ok(f'{bots} bot(s): table shows exactly {bots} opponents plus you')
+    tap_if(r'^Seen\b', ns)
+    time.sleep(2)
+    if bots in screens:
+        shot(screens[bots])
+    end = time.time() + 120
+    result = False
+    while time.time() < end:
+        ns = nodes()
+        if find(r'Next round', ns):
+            result = True
+            break
+        if find(r'^Accept\b', ns):
+            shot('05_side_show_prompt')
+            tap_if(r'^Accept\b', ns)
+            continue
+        tap_if(r'^Side Show\b', ns) or tap_if(r'^Show\b', ns)
+        time.sleep(0.4)
+        tap_if(r'^Chaal\b', nodes())
+        time.sleep(1)
+    assert result, f'{bots} bot(s): hand did not reach the result panel'
+    shot(f'06_result_{bots + 1}_players')
+    ok(f'{bots} bot(s): hand played to the result panel')
+    tap(wait_for(r'^Back$')[0])
+    tap(wait_for(r'^Leave$')[0])
+    chips = chips_on_home()
+    ok(f'{bots} bot(s): back home, chips saved and shown: {chips}')
+
+tap(wait_for(r'^3 Bots\b')[0])
+time.sleep(1)
+before = chips_on_home()
+adb('shell', 'am', 'force-stop', PKG)
+time.sleep(2)
+launch()
+time.sleep(2)
+assert chips_on_home() == before, 'chips changed across restart'
+assert find(r'Practice against 3 bots'), 'bot count not kept across restart'
+ok(f'after force-stop and relaunch: chips {before} and 3 bots kept')
+print('Release APK UI test passed')
