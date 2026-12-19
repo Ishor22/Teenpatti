@@ -234,7 +234,14 @@ void main() {
       rig.controller.debugSync();
       await tester.pump();
       final target = t.sideShowTarget(you)!;
-      expect(find.text('vs ${target.displayName}'), findsOneWidget);
+      final button = tester.widget<ActionButton>(find.byKey(const ValueKey('act-sideshow')));
+      expect(button.enabled, isTrue);
+      expect(button.semanticsHint, 'with ${target.displayName}');
+      // Your turn with your cards seen: every button is lit, as in the table mockup.
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      await expectLater(find.byType(TableScreen), matchesGoldenFile('goldens/your_turn_915x412.png'));
       await tester.tap(find.byKey(const ValueKey('act-sideshow')));
       await tester.pump();
       expect(t.pendingSideShow?.toSeat, target.index);

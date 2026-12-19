@@ -9,6 +9,9 @@ import '../core/cards.dart';
 /// Playing-card proportions (2.5 x 3.5 inches). Every card is built at a given width and height = width * 1.4.
 const double cardAspect = 1.4;
 
+/// Corner radius as a fraction of the card width: generously round, like the mockup.
+const double cardRadius = 0.1;
+
 /// Rank label printed on the card: 2..10, then J, Q, K, A.
 String rankLabel(int rank) => switch (rank) {
   11 => 'J',
@@ -143,9 +146,9 @@ List<Offset> pipLayout(int rank) {
   }
 }
 
-/// Draws a face-up card in the classic casino style: bright ivory stock with a fine grey edge, a serif rank and a
-/// small suit in the top-left corner (mirrored bottom-right), a large centre suit on aces, pips on number cards,
-/// a gold-framed panel on court cards, and a soft gloss across the top.
+/// Draws a face-up card like the table mockup: clean white stock with round corners and a faint grey edge,
+/// a bold, slightly narrow rank in the top-left corner with a small suit under it, and one large suit sitting
+/// low in the middle (aces). Number cards use pips; court cards a gold-framed letter.
 class _FacePainter extends CustomPainter {
   _FacePainter(this.card);
   final Card card;
@@ -154,35 +157,35 @@ class _FacePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
     final rect = Offset.zero & size;
-    final body = RRect.fromRectAndRadius(rect, Radius.circular(w * 0.08));
+    final body = RRect.fromRectAndRadius(rect, Radius.circular(w * cardRadius));
     final ink = suitInk(card.suit);
 
     canvas.drawRRect(
       body,
       Paint()
         ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFFFFFFF), Color(0xFFFBF7EE), Color(0xFFF1E9D8)],
-          stops: [0, 0.6, 1],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFFEDEDED)],
+          stops: [0, 0.55, 1],
         ).createShader(rect),
     );
     canvas.drawRRect(
-      body.deflate(w * 0.006),
+      body.deflate(0.5),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(0.8, w * 0.012)
-        ..color = const Color(0xFFBFB6A3),
+        ..strokeWidth = math.max(0.8, w * 0.008)
+        ..color = const Color(0xFFD5D5D5),
     );
 
-    // Corner index: a bold rank with the suit below it, top-left and mirrored bottom-right.
+    // Corner index, top-left only: a bold rank drawn slightly narrow, with a small suit centred under it.
     final rankPainter = TextPainter(
       text: TextSpan(
         text: rankLabel(card.rank),
         style: TextStyle(
           color: ink,
-          fontSize: w * (card.rank == 10 ? 0.24 : 0.28),
-          fontWeight: FontWeight.w900,
+          fontSize: w * (card.rank == 10 ? 0.27 : 0.31),
+          fontWeight: FontWeight.w700,
           height: 1,
           fontFamily: 'Roboto',
           letterSpacing: card.rank == 10 ? -w * 0.02 : 0,
@@ -190,31 +193,21 @@ class _FacePainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    final cornerX = w * 0.065;
-    final cornerSuit = Rect.fromLTWH(cornerX + (rankPainter.width - w * 0.14) / 2, h * 0.215, w * 0.14, w * 0.14);
-    for (final mirrored in [false, true]) {
-      canvas.save();
-      if (mirrored) {
-        canvas.translate(w, h);
-        canvas.rotate(math.pi);
-      }
-      rankPainter.paint(canvas, Offset(cornerX, h * 0.045));
-      paintSuit(canvas, cornerSuit, card.suit, ink);
-      canvas.restore();
-    }
+    const narrow = 0.82;
+    final rankW = rankPainter.width * narrow;
+    final left = w * 0.1;
+    canvas.save();
+    canvas.translate(left, h * 0.06);
+    canvas.scale(narrow, 1);
+    rankPainter.paint(canvas, Offset.zero);
+    canvas.restore();
+    final small = w * 0.17;
+    paintSuit(canvas, Rect.fromLTWH(left + rankW / 2 - small / 2, h * 0.06 + rankPainter.height + h * 0.03, small, small), card.suit, ink);
 
     if (card.rank >= 11 && card.rank <= 13) {
-      // Court card: a gold-framed panel with a large serif letter and the suit above and below it.
-      final panel = RRect.fromRectAndRadius(Rect.fromLTRB(w * 0.27, h * 0.1, w * 0.73, h * 0.9), Radius.circular(w * 0.05));
-      canvas.drawRRect(
-        panel,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [ink.withValues(alpha: 0.05), ink.withValues(alpha: 0.13)],
-          ).createShader(panel.outerRect),
-      );
+      // Court card: a gold-framed panel with a large serif letter and the suit.
+      final panel = RRect.fromRectAndRadius(Rect.fromLTRB(w * 0.36, h * 0.3, w * 0.88, h * 0.9), Radius.circular(w * 0.05));
+      canvas.drawRRect(panel, Paint()..color = ink.withValues(alpha: 0.07));
       canvas.drawRRect(
         panel,
         Paint()
@@ -229,135 +222,77 @@ class _FacePainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      // Keep the letter (Cinzel's Q has a long tail) inside the panel.
       canvas.save();
       canvas.clipRRect(panel.deflate(w * 0.02));
-      letter.paint(canvas, Offset(w / 2 - letter.width / 2, h / 2 - letter.height / 2));
+      letter.paint(canvas, Offset(panel.center.dx - letter.width / 2, panel.top + panel.height * 0.36 - letter.height / 2));
       canvas.restore();
       final s = w * 0.15;
-      paintSuit(canvas, Rect.fromCenter(center: Offset(w / 2, h * 0.24), width: s, height: s), card.suit, ink);
-      canvas.save();
-      canvas.translate(w, h);
-      canvas.rotate(math.pi);
-      paintSuit(canvas, Rect.fromCenter(center: Offset(w / 2, h * 0.24), width: s, height: s), card.suit, ink);
-      canvas.restore();
+      paintSuit(canvas, Rect.fromCenter(center: Offset(panel.center.dx, panel.top + panel.height * 0.78), width: s, height: s), card.suit, ink);
     } else if (card.rank == 14) {
-      // Ace: one large suit, with a soft shadow so it reads as printed ink.
-      final big = Rect.fromCenter(center: Offset(w * 0.53, h * 0.55), width: w * 0.58, height: w * 0.58);
-      canvas.save();
-      canvas.translate(w * 0.01, w * 0.015);
-      paintSuit(canvas, big, card.suit, Colors.black.withValues(alpha: 0.12));
-      canvas.restore();
-      paintSuit(canvas, big, card.suit, ink);
+      // Ace: one large suit, low and a little right of centre, as in the mockup.
+      paintSuit(canvas, Rect.fromCenter(center: Offset(w * 0.56, h * 0.63), width: w * 0.5, height: w * 0.5), card.suit, ink);
     } else {
-      // Number card: pips, the lower half turned upside down like a printed deck.
-      final pipArea = Rect.fromLTRB(w * 0.27, h * 0.17, w * 0.73, h * 0.83);
-      final pipSize = w * 0.16;
+      // Number card: pips to the right of the corner index.
+      final pipArea = Rect.fromLTRB(w * 0.38, h * 0.12, w * 0.86, h * 0.9);
+      final pipSize = w * 0.15;
       for (final p in pipLayout(card.rank)) {
         final c = Offset(pipArea.left + pipArea.width * p.dx, pipArea.top + pipArea.height * p.dy);
-        final r = Rect.fromCenter(center: c, width: pipSize, height: pipSize);
-        if (p.dy > 0.55) {
-          canvas.save();
-          canvas.translate(c.dx, c.dy);
-          canvas.rotate(math.pi);
-          canvas.translate(-c.dx, -c.dy);
-          paintSuit(canvas, r, card.suit, ink);
-          canvas.restore();
-        } else {
-          paintSuit(canvas, r, card.suit, ink);
-        }
+        paintSuit(canvas, Rect.fromCenter(center: c, width: pipSize, height: pipSize), card.suit, ink);
       }
     }
-
-    // Gloss: a faint diagonal sheen over the upper-left of the card.
-    canvas.save();
-    canvas.clipRRect(body);
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment(0.2, 0.1),
-          colors: [Color(0x2EFFFFFF), Color(0x00FFFFFF)],
-        ).createShader(rect),
-    );
-    canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant _FacePainter oldDelegate) => oldDelegate.card != card;
 }
 
-/// Draws the back of a card: a white border around royal blue, a fine light-blue diamond lattice,
-/// a thin inner line and a small gold medallion in the middle.
+/// Draws the back of a card like the mockup: a white border around muted royal blue with a fine diagonal
+/// cross-hatch, and a small rectangular emblem with a diamond in the middle.
 class _BackPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
     final rect = Offset.zero & size;
-    final body = RRect.fromRectAndRadius(rect, Radius.circular(w * 0.08));
-    canvas.drawRRect(body, Paint()..color = const Color(0xFFF8F6F0));
+    final body = RRect.fromRectAndRadius(rect, Radius.circular(w * cardRadius));
+    canvas.drawRRect(body, Paint()..color = const Color(0xFFFFFFFF));
     canvas.drawRRect(
-      body.deflate(w * 0.006),
+      body.deflate(0.5),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(0.8, w * 0.01)
-        ..color = const Color(0xFFBFB6A3),
+        ..strokeWidth = math.max(0.8, w * 0.008)
+        ..color = const Color(0xFFD0D0D0),
     );
-    final field = RRect.fromRectAndRadius(rect.deflate(w * 0.07), Radius.circular(w * 0.05));
-    canvas.drawRRect(
-      field,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF3A66D0), Color(0xFF22408F), Color(0xFF162B66)],
-        ).createShader(field.outerRect),
-    );
+    final field = RRect.fromRectAndRadius(rect.deflate(w * 0.075), Radius.circular(w * 0.05));
+    canvas.drawRRect(field, Paint()..color = const Color(0xFF3F5AA6));
     canvas.save();
     canvas.clipRRect(field);
-    final lattice = Paint()
+    final dark = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(0.6, w * 0.011)
-      ..color = const Color(0x667FA8FF);
-    final step = w * 0.11;
+      ..strokeWidth = math.max(0.5, w * 0.014)
+      ..color = const Color(0xFF2C4389);
+    final light = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.4, w * 0.008)
+      ..color = const Color(0x667E98D8);
+    final step = w * 0.07;
     for (var x = -h; x < w + h; x += step) {
-      canvas.drawLine(Offset(x, 0), Offset(x + h, h), lattice);
-      canvas.drawLine(Offset(x, 0), Offset(x - h, h), lattice);
+      canvas.drawLine(Offset(x, 0), Offset(x + h, h), dark);
+      canvas.drawLine(Offset(x, 0), Offset(x - h, h), dark);
+      canvas.drawLine(Offset(x + step / 2, 0), Offset(x + step / 2 + h, h), light);
     }
     canvas.restore();
-    canvas.drawRRect(
-      field.deflate(w * 0.045),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(0.6, w * 0.012)
-        ..color = const Color(0xCCDDE7FF),
-    );
-    // Medallion.
+    // Emblem: a light rounded box with a diamond, like the mockup's centre mark.
     final c = Offset(w / 2, h / 2);
-    canvas.drawCircle(c, w * 0.15, Paint()..color = const Color(0xFF162B66));
-    canvas.drawCircle(
-      c,
-      w * 0.15,
+    final box = RRect.fromRectAndRadius(Rect.fromCenter(center: c, width: w * 0.36, height: w * 0.3), Radius.circular(w * 0.03));
+    canvas.drawRRect(box, Paint()..color = const Color(0xFF3F5AA6));
+    canvas.drawRRect(
+      box,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = w * 0.025
-        ..shader = const LinearGradient(colors: [Color(0xFFFFF0B8), Color(0xFFC8932B)]).createShader(Rect.fromCircle(center: c, radius: w * 0.15)),
+        ..strokeWidth = math.max(0.6, w * 0.018)
+        ..color = const Color(0xCCC9D6F5),
     );
-    paintSuit(canvas, Rect.fromCenter(center: c, width: w * 0.13, height: w * 0.13), 0, const Color(0xFFF5D061));
-    // Gloss.
-    canvas.save();
-    canvas.clipRRect(body);
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment(0.2, 0.1),
-          colors: [Color(0x40FFFFFF), Color(0x00FFFFFF)],
-        ).createShader(rect),
-    );
-    canvas.restore();
+    paintSuit(canvas, Rect.fromCenter(center: c, width: w * 0.16, height: w * 0.16), 2, const Color(0xCCC9D6F5));
   }
 
   @override
@@ -382,7 +317,7 @@ class PlayingCard extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(width * 0.08),
+        borderRadius: BorderRadius.circular(width * cardRadius),
         boxShadow: [
           BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: _shadowBlur, offset: const Offset(0, 3)),
           if (highlight) BoxShadow(color: const Color(0xFFFFD166).withValues(alpha: 0.7), blurRadius: 14, spreadRadius: 1),

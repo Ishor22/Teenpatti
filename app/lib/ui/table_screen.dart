@@ -488,8 +488,8 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
 
   // ---------- action bar ----------
 
-  /// Left to right like the table mockup: PACK / FOLD, SHOW or SIDESHOW, the stake stepper (− amount +),
-  /// the gold CHAAL button and the round BLIND toggle (tap it to see your cards).
+  /// Laid out like the table mockup: PACK / FOLD, SHOW and SIDESHOW on the left; the stake slider with your
+  /// chip balance in the middle; the big gold CHAAL and the BLIND toggle (tap it to see your cards) on the right.
   Widget _actionBar(Table? t, TableMetrics m) {
     final you = t?.seatOf(PracticeController.youId);
     final allowed = (t != null && you != null) ? t.viewFor(PracticeController.youId).allowedActions.toSet() : <ActionType>{};
@@ -508,104 +508,91 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     }
     final pick = _pick.clamp(0, levels.length - 1);
     final level = levels[pick];
-
-    final contenders = t?.seats.whereType<Seat>().where((x) => x.status == SeatStatus.active).length ?? 0;
     final sideShowTarget = (t != null && you != null) ? t.sideShowTarget(you) : null;
-    final bh = m.buttonHeight;
+
+    final barH = m.actionBar.height;
+    final bh = m.buttonHeight * 0.86;
     final gap = SizedBox(width: m.w * 0.008);
+    final groupGap = SizedBox(width: m.w * 0.02);
 
     final Widget main = ok(ActionType.allIn)
         // When you cannot pay the chaal, the gold button becomes All-in.
-        ? ActionButton(
+        ? _ChaalButton(
             key: const ValueKey('act-allin'),
             label: 'ALL-IN',
-            sub: formatChips(you?.chips ?? 0),
-            kind: ButtonKind.gold,
-            height: bh,
+            amount: you?.chips ?? 0,
+            height: barH * 0.92,
             enabled: true,
             onTap: () => _act(ActionType.allIn),
           )
-        : ActionButton(
+        : _ChaalButton(
             key: const ValueKey('act-chaal'),
             label: 'CHAAL',
-            sub: '${seen ? '' : 'blind · '}${formatChips(cost(level))}',
-            kind: ButtonKind.gold,
-            height: bh,
+            amount: cost(level),
+            height: barH * 0.92,
             enabled: you != null && ok(ActionType.chaal),
             onTap: () => pick == 0 ? _act(ActionType.chaal) : _act(ActionType.raise, amount: level),
           );
 
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: m.w * 0.01, vertical: m.h * 0.01),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xE63A1028), Color(0xF21C0714)]),
-        borderRadius: BorderRadius.circular(m.h * 0.05),
-        border: Border.all(color: const Color(0xAAF5D061), width: 1.2),
-        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, -2))],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 12,
-            child: ActionButton(
-              key: const ValueKey('act-pack'),
-              label: 'PACK / FOLD',
-              sub: 'give up',
-              kind: ButtonKind.red,
-              height: bh,
-              enabled: ok(ActionType.pack),
-              onTap: () => _act(ActionType.pack),
-            ),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          flex: 11,
+          child: ActionButton(
+            key: const ValueKey('act-pack'),
+            label: 'PACK / FOLD',
+            kind: ButtonKind.red,
+            height: bh,
+            enabled: ok(ActionType.pack),
+            onTap: () => _act(ActionType.pack),
           ),
-          gap,
-          // With three or more players in the hand this is Side Show; with two it is Show.
-          Expanded(
-            flex: 11,
-            child: contenders >= 3
-                ? ActionButton(
-                    key: const ValueKey('act-sideshow'),
-                    label: 'SIDESHOW',
-                    sub: ok(ActionType.sideShow) ? 'vs ${sideShowTarget?.displayName ?? ''}' : 'both Seen',
-                    kind: ButtonKind.blue,
-                    height: bh,
-                    enabled: ok(ActionType.sideShow),
-                    onTap: () => _act(ActionType.sideShow),
-                  )
-                : ActionButton(
-                    key: const ValueKey('act-show'),
-                    label: 'SHOW',
-                    sub: 'compare',
-                    kind: ButtonKind.yellow,
-                    height: bh,
-                    enabled: ok(ActionType.show),
-                    onTap: () => _act(ActionType.show),
-                  ),
+        ),
+        gap,
+        Expanded(
+          flex: 10,
+          child: ActionButton(
+            key: const ValueKey('act-show'),
+            label: 'SHOW',
+            kind: ButtonKind.orange,
+            height: bh,
+            enabled: ok(ActionType.show),
+            onTap: () => _act(ActionType.show),
           ),
-          gap,
-          Expanded(
-            flex: 13,
-            child: _StakeStepper(
-              height: bh,
-              amount: cost(level),
-              raised: pick > 0,
-              canDown: pick > 0,
-              canUp: pick < levels.length - 1,
-              onDown: () {
-                widget.settings.play(Sfx.tap);
-                setState(() => _pick = pick - 1);
-              },
-              onUp: () {
-                widget.settings.play(Sfx.tap);
-                setState(() => _pick = pick + 1);
-              },
-            ),
+        ),
+        gap,
+        Expanded(
+          flex: 11,
+          child: ActionButton(
+            key: const ValueKey('act-sideshow'),
+            label: 'SIDESHOW',
+            kind: ButtonKind.blue,
+            height: bh,
+            enabled: ok(ActionType.sideShow),
+            semanticsHint: sideShowTarget == null ? null : 'with ${sideShowTarget.displayName}',
+            onTap: () => _act(ActionType.sideShow),
           ),
-          gap,
-          Expanded(flex: 13, child: main),
-          gap,
-          _BlindToggle(height: bh, seen: seen, enabled: you != null && !seen && ok(ActionType.seen), onTap: () => _act(ActionType.seen)),
-        ],
-      ),
+        ),
+        groupGap,
+        Expanded(
+          flex: 20,
+          child: _StakeSlider(
+            height: barH,
+            amount: cost(level),
+            index: pick,
+            count: levels.length,
+            balance: you?.chips ?? c.chips.balance,
+            onChanged: (i) {
+              widget.settings.play(Sfx.tap);
+              setState(() => _pick = i);
+            },
+          ),
+        ),
+        groupGap,
+        Expanded(flex: 15, child: main),
+        gap,
+        _BlindToggle(height: bh * 0.9, seen: seen, enabled: you != null && !seen && ok(ActionType.seen), onTap: () => _act(ActionType.seen)),
+      ],
     );
   }
 
@@ -1250,44 +1237,53 @@ class _FlyingChipState extends State<_FlyingChip> with SingleTickerProviderState
   }
 }
 
-/// Colour sets for the glossy table buttons, as in the table mockup.
+/// Colour sets for the table buttons, taken from the table mockup.
 enum ButtonKind {
-  red(Color(0xFFFF5A5A), Color(0xFFD7262E), Color(0xFF8E0F18), Colors.white),
-  yellow(Color(0xFFFFE27A), Color(0xFFF5B416), Color(0xFFB06F05), Color(0xFF4A2A02)),
-  blue(Color(0xFF6FB2FF), Color(0xFF2468E0), Color(0xFF123A8C), Colors.white),
-  gold(Color(0xFFFFF0B8), Color(0xFFF2C24B), Color(0xFFB07A1C), Color(0xFF4A1A06)),
-  green(Color(0xFF5FE0A0), Color(0xFF1B9A5E), Color(0xFF0D5A36), Colors.white),
-  plum(Color(0xFF9A4A78), Color(0xFF5A1838), Color(0xFF2A0C1E), Colors.white);
+  red(Color(0xFFE5484D), Color(0xFFB3202A), Color(0xFFF59A9A), Color(0xFF6E0D14)),
+  orange(Color(0xFFFFC23D), Color(0xFFEA8B0C), Color(0xFFFFE08A), Color(0xFF8A4A02)),
+  blue(Color(0xFF4A9BF0), Color(0xFF1E5BB8), Color(0xFF9CCBFF), Color(0xFF0D2F6B)),
+  green(Color(0xFF36C27A), Color(0xFF15804B), Color(0xFF9BEBC0), Color(0xFF07432A)),
+  plum(Color(0xFF6A4A86), Color(0xFF3A2454), Color(0xFFA48BC0), Color(0xFF1C0F2C));
 
-  const ButtonKind(this.top, this.mid, this.edge, this.text);
+  const ButtonKind(this.top, this.bottom, this.inner, this.outer);
   final Color top;
-  final Color mid;
-  final Color edge;
-  final Color text;
+  final Color bottom;
+
+  /// Thin light line just inside the edge.
+  final Color inner;
+
+  /// Darker rim around the button.
+  final Color outer;
 }
 
-/// A glossy, slightly 3D casino button: a bright top fading into the base colour, a white gloss band on the
-/// upper half, a darker lip underneath, and bold uppercase lettering. It sinks when pressed.
+/// A table button as in the mockup: a rounded rectangle with a vertical gradient, a dark rim, a thin light inner
+/// line, a soft gloss on the upper half and a bold white one-line label. It sinks slightly when pressed.
 class ActionButton extends StatefulWidget {
   const ActionButton({
     super.key,
     required this.label,
-    required this.sub,
     required this.height,
     required this.enabled,
     required this.onTap,
+    this.sub = '',
     this.kind,
     this.color,
+    this.semanticsHint,
   });
   final String label;
-  final String sub;
   final double height;
   final bool enabled;
   final VoidCallback onTap;
 
-  /// One of the table colour sets. When null, [color] is used.
+  /// Optional second line (used in dialogs; the action bar buttons have one line like the mockup).
+  final String sub;
+
+  /// One of the mockup colour sets. When null, [color] picks the nearest one.
   final ButtonKind? kind;
   final Color? color;
+
+  /// Extra words for screen readers, such as who a Side Show is with.
+  final String? semanticsHint;
 
   @override
   State<ActionButton> createState() => _ActionButtonState();
@@ -1296,13 +1292,12 @@ class ActionButton extends StatefulWidget {
 class _ActionButtonState extends State<ActionButton> {
   bool _down = false;
 
-  ButtonKind? get _kind {
-    if (widget.kind != null) return widget.kind;
+  ButtonKind get _kind {
+    if (widget.kind != null) return widget.kind!;
     final c = widget.color;
-    if (c == TpColors.green || c == TpColors.emerald) return ButtonKind.green;
     if (c == TpColors.danger || c == TpColors.ruby) return ButtonKind.red;
     if (c == TpColors.grey) return ButtonKind.plum;
-    return null;
+    return ButtonKind.green;
   }
 
   @override
@@ -1310,17 +1305,12 @@ class _ActionButtonState extends State<ActionButton> {
     final enabled = widget.enabled;
     final h = widget.height;
     final k = _kind;
-    final base = widget.color ?? TpColors.plum;
-    final top = enabled ? (k?.top ?? Color.lerp(base, Colors.white, 0.35)!) : const Color(0xFF4A3442);
-    final mid = enabled ? (k?.mid ?? base) : const Color(0xFF34202E);
-    final edge = enabled ? (k?.edge ?? Color.lerp(base, Colors.black, 0.45)!) : const Color(0xFF1E1018);
-    final fg = enabled ? (k?.text ?? Colors.white) : Colors.white38;
-    final lip = h * 0.07;
-    final radius = BorderRadius.circular(h * 0.26);
+    final radius = BorderRadius.circular(h * 0.2);
+    final label = [widget.label, if (widget.sub.isNotEmpty) widget.sub, if (widget.semanticsHint != null) widget.semanticsHint!].join(', ');
     return Semantics(
       button: true,
       enabled: enabled,
-      label: '${widget.label}, ${widget.sub}',
+      label: label,
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -1332,95 +1322,189 @@ class _ActionButtonState extends State<ActionButton> {
                 widget.onTap();
               }
             : null,
-        child: SizedBox(
-          height: h,
-          child: Stack(
-            children: [
-              // The darker lip under the button.
-              Positioned.fill(
-                top: lip,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: edge,
-                    borderRadius: radius,
-                    boxShadow: enabled ? const [BoxShadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 3))] : null,
-                  ),
-                ),
+        child: AnimatedScale(
+          scale: _down ? 0.95 : 1,
+          duration: const Duration(milliseconds: 80),
+          child: Opacity(
+            opacity: enabled ? 1 : 0.45,
+            child: Container(
+              height: h,
+              decoration: BoxDecoration(
+                color: k.outer,
+                borderRadius: radius,
+                boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 6, offset: Offset(0, 3))],
               ),
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 70),
-                left: 0,
-                right: 0,
-                top: _down ? lip * 0.8 : 0,
-                bottom: _down ? 0 : lip,
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, mid]),
-                    border: Border.all(color: enabled ? Colors.white.withValues(alpha: 0.55) : Colors.white10, width: 1.2),
-                  ),
-                  child: Stack(
-                    children: [
-                      // Gloss on the upper half.
-                      Positioned(
-                        left: h * 0.12,
-                        right: h * 0.12,
-                        top: h * 0.04,
-                        height: h * 0.32,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(h),
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.white.withValues(alpha: enabled ? 0.45 : 0.06),
-                                Colors.white.withValues(alpha: 0),
-                              ],
-                            ),
+              padding: EdgeInsets.all(h * 0.04),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(h * 0.17),
+                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [k.top, k.bottom]),
+                  border: Border.all(color: k.inner.withValues(alpha: 0.8), width: math.max(1, h * 0.025)),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned(
+                      left: h * 0.1,
+                      right: h * 0.1,
+                      top: h * 0.04,
+                      height: h * 0.36,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(h * 0.14),
+                          gradient: const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x40FFFFFF), Color(0x00FFFFFF)],
                           ),
                         ),
                       ),
-                      Center(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: h * 0.12),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  widget.label,
-                                  style: TextStyle(
-                                    color: fg,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: h * 0.3,
-                                    letterSpacing: 0.4,
-                                    height: 1.05,
-                                    shadows: fg == Colors.white
-                                        ? const [Shadow(blurRadius: 2, color: Color(0x99000000), offset: Offset(0, 1))]
-                                        : null,
-                                  ),
+                    ),
+                    Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: h * 0.14),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                widget.label,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: h * 0.3,
+                                  height: 1.1,
+                                  shadows: const [Shadow(blurRadius: 2, color: Color(0x80000000), offset: Offset(0, 1))],
                                 ),
+                              ),
+                              if (widget.sub.isNotEmpty)
                                 Text(
                                   widget.sub,
+                                  style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, fontSize: h * 0.17),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The big gold CHAAL button from the mockup: bright brushed gold with a fine inner frame and corner flourishes,
+/// the word in dark brown, and the amount in a dark pill underneath.
+class _ChaalButton extends StatefulWidget {
+  const _ChaalButton({super.key, required this.label, required this.amount, required this.height, required this.enabled, required this.onTap});
+  final String label;
+  final int amount;
+  final double height;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  State<_ChaalButton> createState() => _ChaalButtonState();
+}
+
+class _ChaalButtonState extends State<_ChaalButton> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = widget.height;
+    final enabled = widget.enabled;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: '${widget.label}, ${formatChips(widget.amount)}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: enabled
+            ? (_) {
+                setState(() => _down = false);
+                widget.onTap();
+              }
+            : null,
+        child: AnimatedScale(
+          scale: _down ? 0.96 : 1,
+          duration: const Duration(milliseconds: 80),
+          child: Opacity(
+            opacity: enabled ? 1 : 0.5,
+            child: Container(
+              height: h,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(h * 0.16),
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFFFFF3C4), Color(0xFFF6CF5C), Color(0xFFDDA436), Color(0xFFF2C653)],
+                  stops: [0, 0.4, 0.8, 1],
+                ),
+                border: Border.all(color: const Color(0xFF8A5A10), width: math.max(1.2, h * 0.025)),
+                boxShadow: [
+                  const BoxShadow(color: Color(0x99000000), blurRadius: 8, offset: Offset(0, 3)),
+                  if (enabled) const BoxShadow(color: Color(0x88FFD166), blurRadius: 16),
+                ],
+              ),
+              child: CustomPaint(
+                painter: _FlourishPainter(),
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: h * 0.2, vertical: h * 0.08),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.label,
+                            style: TextStyle(
+                              color: const Color(0xFF4A2A06),
+                              fontWeight: FontWeight.w900,
+                              fontSize: h * 0.3,
+                              height: 1.05,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          SizedBox(height: h * 0.03),
+                          Container(
+                            padding: EdgeInsets.symmetric(horizontal: h * 0.16, vertical: h * 0.015),
+                            decoration: BoxDecoration(color: const Color(0xFF5A3A12), borderRadius: BorderRadius.circular(h)),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ChipIcon(size: h * 0.17),
+                                SizedBox(width: h * 0.05),
+                                Text(
+                                  formatChips(widget.amount),
+                                  key: const ValueKey('chaal-amount'),
                                   style: TextStyle(
-                                    color: fg.withValues(alpha: 0.85),
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: h * 0.18,
+                                    color: const Color(0xFFFFE7A3),
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: h * 0.2,
                                     fontFeatures: tabularFigures,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1428,101 +1512,244 @@ class _ActionButtonState extends State<ActionButton> {
   }
 }
 
-/// The stake control: − and + step through the stakes you can afford; the middle shows what you will pay.
-/// Stepping above the current stake turns the gold CHAAL into a raise.
-class _StakeStepper extends StatelessWidget {
-  const _StakeStepper({
+/// The fine inner frame and small corner curls on the gold CHAAL button.
+class _FlourishPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.8, h * 0.015)
+      ..color = const Color(0x998A5A10);
+    final inset = h * 0.09;
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(inset, inset, w - inset, h - inset), Radius.circular(h * 0.1)), line);
+    final r = h * 0.12;
+    for (final (cx, cy, sx, sy) in [
+      (inset, inset, 1.0, 1.0),
+      (w - inset, inset, -1.0, 1.0),
+      (inset, h - inset, 1.0, -1.0),
+      (w - inset, h - inset, -1.0, -1.0),
+    ]) {
+      final path = Path()
+        ..moveTo(cx + sx * r * 0.2, cy + sy * r * 1.6)
+        ..quadraticBezierTo(cx + sx * r * 0.2, cy + sy * r * 0.2, cx + sx * r * 1.6, cy + sy * r * 0.2)
+        ..moveTo(cx + sx * r * 0.6, cy + sy * r * 0.6)
+        ..addOval(Rect.fromCircle(center: Offset(cx + sx * r * 0.7, cy + sy * r * 0.7), radius: r * 0.22));
+      canvas.drawPath(path, line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// The stake control from the mockup: the amount on top, then − , a slider with a red casino-chip knob, and +,
+/// with your chip balance in a tab underneath. The slider steps through the stakes you can afford.
+class _StakeSlider extends StatelessWidget {
+  const _StakeSlider({
     required this.height,
     required this.amount,
-    required this.raised,
-    required this.canDown,
-    required this.canUp,
-    required this.onDown,
-    required this.onUp,
+    required this.index,
+    required this.count,
+    required this.balance,
+    required this.onChanged,
   });
   final double height;
   final int amount;
-  final bool raised;
-  final bool canDown;
-  final bool canUp;
-  final VoidCallback onDown;
-  final VoidCallback onUp;
+  final int index;
+  final int count;
+  final int balance;
+  final ValueChanged<int> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final h = height * 0.93;
-    Widget round(IconData icon, bool on, VoidCallback tap, String label, String key) => Semantics(
+    final h = height;
+    final rowH = h * 0.46;
+    final knob = rowH * 0.95;
+    Widget square(IconData icon, bool on, int to, String label, String key) => Semantics(
       button: true,
       enabled: on,
       label: label,
+      excludeSemantics: true,
       child: GestureDetector(
         key: ValueKey(key),
         behavior: HitTestBehavior.opaque,
-        onTap: on ? tap : null,
+        onTap: on ? () => onChanged(to) : null,
         child: Container(
-          width: h * 0.62,
-          height: h * 0.62,
+          width: rowH * 0.86,
+          height: rowH * 0.86,
           decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: on ? goldGradient : null,
-            color: on ? null : const Color(0xFF3A2433),
-            border: Border.all(color: on ? const Color(0xFFFFF6D6) : Colors.white12),
-            boxShadow: on ? const [BoxShadow(color: Colors.black54, blurRadius: 3, offset: Offset(0, 2))] : null,
+            borderRadius: BorderRadius.circular(rowH * 0.18),
+            gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF6A4A86), Color(0xFF3A2454)]),
+            border: Border.all(color: const Color(0xFFA48BC0)),
           ),
-          child: Icon(icon, size: h * 0.42, color: on ? const Color(0xFF4A1A06) : Colors.white24),
+          child: Icon(icon, size: rowH * 0.66, color: on ? Colors.white : Colors.white30),
         ),
       ),
     );
-    return Container(
+    return SizedBox(
       height: h,
-      padding: EdgeInsets.symmetric(horizontal: h * 0.1),
-      decoration: BoxDecoration(
-        color: const Color(0xCC1C0714),
-        borderRadius: BorderRadius.circular(h / 2),
-        border: Border.all(color: raised ? TpColors.goldBright : const Color(0x88F5D061), width: raised ? 1.8 : 1.2),
-      ),
-      child: Row(
+      child: Column(
         children: [
-          round(Icons.remove_rounded, canDown, onDown, 'Lower stake', 'stake-down'),
-          Expanded(
+          SizedBox(
+            height: h * 0.26,
             child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ChipIcon(size: h * 0.3),
-                      SizedBox(width: h * 0.06),
-                      Text(
-                        formatChips(amount),
-                        key: const ValueKey('stake-amount'),
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: h * 0.32, fontFeatures: tabularFigures),
-                      ),
-                    ],
-                  ),
+                  ChipIcon(size: h * 0.2),
+                  SizedBox(width: h * 0.05),
                   Text(
-                    raised ? 'RAISE' : 'STAKE',
+                    formatChips(amount),
+                    key: const ValueKey('stake-amount'),
                     style: TextStyle(
-                      color: raised ? TpColors.goldBright : TpColors.muted,
-                      fontWeight: FontWeight.w900,
-                      fontSize: h * 0.17,
-                      letterSpacing: 1,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: h * 0.21,
+                      fontFeatures: tabularFigures,
+                      shadows: const [Shadow(blurRadius: 4, color: Colors.black)],
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          round(Icons.add_rounded, canUp, onUp, 'Raise stake', 'stake-up'),
+          SizedBox(
+            height: rowH,
+            child: Row(
+              children: [
+                square(Icons.remove_rounded, index > 0, index - 1, 'Lower stake', 'stake-down'),
+                SizedBox(width: h * 0.06),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, c) {
+                      final travel = c.maxWidth - knob;
+                      final t = count <= 1 ? 0.0 : index / (count - 1);
+                      void at(double dx) {
+                        if (count <= 1) return;
+                        final i = ((dx - knob / 2) / travel * (count - 1)).round().clamp(0, count - 1);
+                        if (i != index) onChanged(i);
+                      }
+
+                      return Semantics(
+                        slider: true,
+                        label: 'Stake',
+                        value: formatChips(amount),
+                        child: GestureDetector(
+                          key: const ValueKey('stake-slider'),
+                          behavior: HitTestBehavior.opaque,
+                          onTapDown: (d) => at(d.localPosition.dx),
+                          onHorizontalDragUpdate: (d) => at(d.localPosition.dx),
+                          child: Stack(
+                            children: [
+                              Positioned(
+                                left: knob * 0.3,
+                                right: knob * 0.3,
+                                top: (rowH - rowH * 0.3) / 2,
+                                height: rowH * 0.3,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF1C1030),
+                                    borderRadius: BorderRadius.circular(rowH),
+                                    border: Border.all(color: const Color(0xFF4A3466)),
+                                  ),
+                                ),
+                              ),
+                              AnimatedPositioned(
+                                duration: const Duration(milliseconds: 120),
+                                left: travel * t,
+                                top: (rowH - knob) / 2,
+                                width: knob,
+                                height: knob,
+                                child: CustomPaint(painter: _CasinoChipPainter()),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                SizedBox(width: h * 0.06),
+                square(Icons.add_rounded, index < count - 1, index + 1, 'Raise stake', 'stake-up'),
+              ],
+            ),
+          ),
+          SizedBox(height: h * 0.02),
+          // Balance tab, like the mockup's bottom tab (virtual chips, no money value).
+          Container(
+            height: h * 0.26,
+            padding: EdgeInsets.symmetric(horizontal: h * 0.2),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF4A2E66), Color(0xFF2A1840)]),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(h * 0.13)),
+              border: Border.all(color: const Color(0x88F5D061)),
+            ),
+            child: FittedBox(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ChipIcon(size: h * 0.16),
+                  SizedBox(width: h * 0.05),
+                  Text(
+                    'Chips: ',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: h * 0.15),
+                  ),
+                  Text(
+                    formatChips(balance),
+                    style: TextStyle(color: TpColors.goldBright, fontWeight: FontWeight.w800, fontSize: h * 0.15, fontFeatures: tabularFigures),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-/// The round BLIND toggle: an empty ring while you play blind; tap it to see your cards and it fills and reads SEEN.
+/// A red-and-white casino chip, the knob of the stake slider.
+class _CasinoChipPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide / 2;
+    canvas.drawCircle(c + Offset(0, r * 0.08), r, Paint()..color = Colors.black45);
+    canvas.drawCircle(c, r, Paint()..color = const Color(0xFFD7262E));
+    final notch = Paint()..color = Colors.white;
+    for (var i = 0; i < 8; i++) {
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      canvas.rotate(i * math.pi / 4);
+      canvas.drawRect(Rect.fromCenter(center: Offset(0, -r * 0.82), width: r * 0.28, height: r * 0.36), notch);
+      canvas.restore();
+    }
+    canvas.drawCircle(c, r * 0.6, Paint()..color = Colors.white);
+    canvas.drawCircle(
+      c,
+      r * 0.5,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.08
+        ..color = const Color(0xFFD7262E),
+    );
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.06
+        ..color = const Color(0xFF8E0F18),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// The BLIND pill from the mockup: dark purple with a radio circle. While you play blind the circle is empty;
+/// tap to see your cards and it fills in gold and reads SEEN.
 class _BlindToggle extends StatelessWidget {
   const _BlindToggle({required this.height, required this.seen, required this.enabled, required this.onTap});
   final double height;
@@ -1532,7 +1759,7 @@ class _BlindToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final h = height * 0.93;
+    final h = height;
     return Semantics(
       button: true,
       enabled: enabled,
@@ -1543,19 +1770,14 @@ class _BlindToggle extends StatelessWidget {
         key: const ValueKey('act-see'),
         behavior: HitTestBehavior.opaque,
         onTap: enabled ? onTap : null,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+        child: Container(
           height: h,
-          padding: EdgeInsets.only(left: h * 0.14, right: h * 0.3),
+          padding: EdgeInsets.only(left: h * 0.16, right: h * 0.36),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: seen ? const [Color(0xFF2E9E6A), Color(0xFF0D4F35)] : const [Color(0xFF6A2A58), Color(0xFF3A1028)],
-            ),
+            gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF4A3466), Color(0xFF2A1A40)]),
             borderRadius: BorderRadius.circular(h / 2),
-            border: Border.all(color: const Color(0xAAF5D061), width: 1.2),
-            boxShadow: enabled ? [BoxShadow(color: TpColors.goldBright.withValues(alpha: 0.35), blurRadius: 10)] : null,
+            border: Border.all(color: const Color(0xFF7A62A0), width: 1.2),
+            boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 6, offset: Offset(0, 3))],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1566,25 +1788,15 @@ class _BlindToggle extends StatelessWidget {
                 height: h * 0.5,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: seen ? TpColors.goldBright : Colors.transparent,
-                  border: Border.all(color: TpColors.goldBright, width: h * 0.06),
+                  color: seen ? TpColors.goldBright : const Color(0xFF1C1030),
+                  border: Border.all(color: seen ? const Color(0xFFFFF6D6) : const Color(0xFF8A78A8), width: h * 0.04),
                 ),
-                child: seen ? Icon(Icons.visibility_rounded, size: h * 0.3, color: const Color(0xFF0D4F35)) : null,
+                child: seen ? Icon(Icons.check_rounded, size: h * 0.34, color: const Color(0xFF4A2A06)) : null,
               ),
-              SizedBox(width: h * 0.14),
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    seen ? 'SEEN' : 'BLIND',
-                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: h * 0.28, height: 1.05),
-                  ),
-                  Text(
-                    seen ? 'cards open' : 'tap to see',
-                    style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, fontSize: h * 0.17),
-                  ),
-                ],
+              SizedBox(width: h * 0.16),
+              Text(
+                seen ? 'SEEN' : 'BLIND',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: h * 0.28),
               ),
             ],
           ),
