@@ -2,7 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Card, Table;
 
-/// Dark purple room behind the table, with a soft light above the table and a vignette at the edges.
+/// The room behind every menu: a burgundy-to-plum gradient, a warm chandelier glow from above,
+/// faint gold mandalas in the upper corners and a vignette at the edges.
 class RoomPainter extends CustomPainter {
   const RoomPainter();
 
@@ -15,18 +16,21 @@ class RoomPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF2E124A), Color(0xFF1A0A2C), Color(0xFF0E0618)],
+          colors: [Color(0xFF5A1838), Color(0xFF3A1028), Color(0xFF1C0714)],
         ).createShader(rect),
     );
     canvas.drawRect(
       rect,
       Paint()
         ..shader = RadialGradient(
-          center: const Alignment(0, -0.6),
-          radius: 0.9,
-          colors: [const Color(0x665B2A7A), const Color(0x00000000)],
+          center: const Alignment(0, -1.1),
+          radius: 0.95,
+          colors: [const Color(0x55FFB347), const Color(0x00000000)],
         ).createShader(rect),
     );
+    final r = size.shortestSide * 0.42;
+    drawMandala(canvas, Offset(0, size.height * 0.08), r, const Color(0x1AF5D061));
+    drawMandala(canvas, Offset(size.width, size.height * 0.08), r, const Color(0x1AF5D061));
     canvas.drawRect(
       rect,
       Paint()
@@ -36,6 +40,32 @@ class RoomPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant RoomPainter oldDelegate) => false;
+}
+
+/// A line-art mandala: rings of petals and a dotted circle, drawn with thin strokes.
+void drawMandala(Canvas canvas, Offset centre, double radius, Color color) {
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = math.max(1, radius * 0.008)
+    ..color = color;
+  for (final ring in const [(0.35, 8), (0.62, 12), (0.9, 16)]) {
+    final petalLen = radius * ring.$1 * 0.55;
+    for (var i = 0; i < ring.$2; i++) {
+      final a = i * 2 * math.pi / ring.$2;
+      canvas.save();
+      canvas.translate(centre.dx, centre.dy);
+      canvas.rotate(a);
+      final d = radius * ring.$1;
+      canvas.drawOval(Rect.fromCenter(center: Offset(0, -d + petalLen / 2), width: petalLen * 0.45, height: petalLen), stroke);
+      canvas.restore();
+    }
+    canvas.drawCircle(centre, radius * ring.$1, stroke);
+  }
+  final dot = Paint()..color = color;
+  for (var i = 0; i < 36; i++) {
+    final a = i * 2 * math.pi / 36;
+    canvas.drawCircle(centre + Offset(math.cos(a), math.sin(a)) * radius * 1.02, radius * 0.012, dot);
+  }
 }
 
 /// The oval table: soft shadow, gold rim with a bevelled gradient, a red felt with a light falloff,

@@ -9,6 +9,7 @@ import 'package:teenpatti/game/practice_controller.dart';
 import 'package:teenpatti/main.dart';
 import 'package:teenpatti/settings.dart';
 import 'package:teenpatti/storage.dart';
+import 'package:teenpatti/ui/format.dart';
 import 'package:teenpatti/ui/playing_card.dart';
 import 'package:teenpatti/ui/table_screen.dart';
 
@@ -54,7 +55,7 @@ void main() {
     expect(size.width > size.height, isTrue, reason: 'the game runs in landscape ($size)');
     expect(find.text('Number of Bots'), findsOneWidget);
     expect(find.text('Practice against 4 bots'), findsOneWidget, reason: 'default 4 bots');
-    expect(find.text('Practice chips  ${PracticeChips.startingBalance}'), findsOneWidget);
+    expect(find.text(formatChips(PracticeChips.startingBalance)), findsOneWidget);
 
     // Audio: every sound file is in the release bundle, and the music loop is really playing on the device.
     for (final s in Sfx.values) {
@@ -85,7 +86,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // Look at your cards and play: Seen, then Chaal / Show / Side Show, accepting any Side Show you are asked for.
-      await tapIfPresent(tester, find.text('Seen'));
+      await tapIfPresent(tester, find.byKey(const ValueKey('act-see')));
       await wait(tester, 1200);
       if (bots == 4) await shot('02_table_5_players');
       if (bots == 2) await shot('03_table_3_players');
@@ -99,9 +100,9 @@ void main() {
           }
           await tapIfPresent(tester, find.text('Accept'));
         }
-        await tapIfPresent(tester, find.text('Side Show'));
-        await tapIfPresent(tester, find.text('Show'));
-        await tapIfPresent(tester, find.text('Chaal'));
+        await tapIfPresent(tester, find.byKey(const ValueKey('act-sideshow')));
+        await tapIfPresent(tester, find.byKey(const ValueKey('act-show')));
+        await tapIfPresent(tester, find.byKey(const ValueKey('act-chaal')));
         await wait(tester, 700);
         if (find.text('Next round').evaluate().isNotEmpty) {
           resultSeen = true;
@@ -130,7 +131,8 @@ void main() {
       // Chips are saved and shown on the home screen.
       final saved = store.getInt(PracticeChips.balanceKey);
       expect(saved, isNotNull);
-      expect(find.text('Practice chips  $saved'), findsOneWidget);
+      expect(find.byKey(const ValueKey('chip-balance')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('chip-balance'))).data, formatChips(saved!));
     }
 
     // Leave 3 bots selected and record the chip balance for the second run (after an app restart).

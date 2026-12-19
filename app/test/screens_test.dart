@@ -44,16 +44,44 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull, reason: 'no overflow on the home screen');
       expect(find.text('TEEN PATTI'), findsOneWidget);
-      expect(find.text('PLAY'), findsOneWidget);
-      expect(find.text('How to play'), findsOneWidget);
-      expect(find.text('Settings'), findsOneWidget);
-      expect(find.text('About'), findsOneWidget);
-      // Every main button is on screen.
+      expect(find.text('CLASSIC TEEN PATTI'), findsOneWidget);
+      expect(find.text('PLAY NOW'), findsOneWidget);
+      expect(find.byKey(const ValueKey('chip-balance')), findsOneWidget);
+      expect(find.text('5,000'), findsOneWidget, reason: 'practice chips shown with a separator, no currency sign');
+      // Every main control is on screen: play, rules, about and settings.
       final screen = Offset.zero & size;
-      for (final label in ['PLAY', 'How to play', 'Settings', 'About']) {
-        final rect = tester.getRect(find.text(label));
-        expect(screen.contains(rect.center), isTrue, reason: '$label is visible');
+      for (final f in [
+        find.text('PLAY NOW'),
+        find.byTooltip('How to play'),
+        find.byTooltip('About'),
+        find.byTooltip('Settings'),
+        find.text('Number of Bots'),
+      ]) {
+        final rect = tester.getRect(f);
+        expect(screen.contains(rect.topLeft) && screen.contains(rect.bottomRight), isTrue, reason: '$f is fully visible');
       }
+      // Features that need internet are shown as Coming soon and only explain that.
+      for (final label in [
+        'MUFLIS /\nAK47',
+        'HIGH ROLLER\nTOURNAMENT',
+        'PRIVATE\nTABLE',
+        'LEADERBOARDS',
+        'FACEBOOK',
+        'VOICE ROOM',
+        'DAILY REWARDS',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      expect(find.text('COMING SOON'), findsNWidgets(3));
+      await tester.tap(find.text('LEADERBOARDS'));
+      await tester.pumpAndSettle();
+      expect(find.text('Leaderboards'), findsOneWidget, reason: 'dialog title');
+      expect(find.textContaining('Coming soon.'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Coming soon.'), findsNothing);
+      // Nothing else happens: still on the lobby.
+      expect(find.text('PLAY NOW'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
     });

@@ -67,8 +67,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/sounds/
-    - assets/icon/
-    - assets/fonts/
+    - assets/images/
+    - assets/fonts/Cinzel-OFL.txt
 
   fonts:
     - family: Roboto
@@ -79,6 +79,13 @@ flutter:
         - asset: assets/fonts/Roboto-Bold.ttf
           weight: 700
         - asset: assets/fonts/Roboto-Black.ttf
+          weight: 900
+    # Cinzel (SIL Open Font License 1.1, see assets/fonts/Cinzel-OFL.txt) for the gold display titles.
+    - family: Cinzel
+      fonts:
+        - asset: assets/fonts/Cinzel-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Cinzel-Black.ttf
           weight: 900
 
   # To add assets to your application, add an assets section, like this:
@@ -116,4 +123,7 @@ flutter_launcher_icons:
   android: true
   ios: true
   image_path: "assets/icon/app_icon.png"
+  # Android 8+ adaptive icon: the framed icon on the deep burgundy of the lobby, inset by the tool to sit inside the safe zone.
+  adaptive_icon_background: "#2A0C1E"
+  adaptive_icon_foreground: "assets/icon/app_icon.png"
   remove_alpha_ios: true

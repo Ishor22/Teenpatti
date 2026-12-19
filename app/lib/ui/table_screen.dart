@@ -10,6 +10,8 @@ import '../settings.dart';
 import 'playing_card.dart';
 import 'settings_screen.dart';
 import 'table_metrics.dart';
+import 'coming_soon.dart';
+import 'format.dart';
 import 'table_painters.dart';
 import 'theme.dart';
 
@@ -40,7 +42,9 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
   final List<_Flight> _flights = [];
   final Map<String, int> _lastContributed = {};
   int _dealtRound = -1;
-  bool _raiseOpen = false;
+  // Stake chosen on the stepper (0 = the current stake), reset for every new turn situation.
+  int _pick = 0;
+  Object? _pickKey;
   bool _confetti = false;
   bool _flownResult = false;
   bool _leaving = false;
@@ -158,7 +162,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
       _dealtRound = t.roundNumber;
       _lastContributed.clear();
       _flownResult = false;
-      _raiseOpen = false;
+      _pick = 0;
     }
     final m = _metrics;
     if (t != null && m != null) {
@@ -298,10 +302,25 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Positioned.fill(child: CustomPaint(painter: const RoomPainter())),
+                  // The hall and its green table, placed so the table lies under the seats; a soft shade at the top
+                  // and bottom keeps the bars readable.
                   Positioned.fromRect(
-                    rect: m.table,
-                    child: CustomPaint(painter: TablePainter(rect: Offset.zero & m.table.size)),
+                    rect: HallImage.placement(m.size, m.table),
+                    child: Image.asset(HallImage.asset, fit: BoxFit.fill, filterQuality: FilterQuality.medium, gaplessPlayback: true),
+                  ),
+                  const Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x99000000), Color(0x00000000), Color(0x00000000), Color(0xAA000000)],
+                            stops: [0, 0.16, 0.74, 1],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                   if (t != null) ..._seats(t, m),
                   Positioned.fromRect(
@@ -336,7 +355,6 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
                   Positioned.fromRect(rect: m.actionBar, child: _actionBar(t, m)),
                   if (_noticeVisible && c.sideShowNotice != null) _sideShowBanner(c.sideShowNotice!, m),
                   if (c.stage == PracticeStage.playing && c.sideShowAskedOfYou != null) _sideShowPrompt(c.sideShowAskedOfYou!, m),
-                  if (_raiseOpen && t != null) _raisePanel(t, m),
                   if (c.stage == PracticeStage.result && c.summary != null && t != null) _resultPanel(t, m),
                   if (c.stage == PracticeStage.finished) _matchOver(m),
                 ],
@@ -366,12 +384,19 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
       child: Row(
         children: [
           _IconButton(icon: Icons.arrow_back_rounded, size: iconSize, tooltip: 'Back', onTap: _confirmLeave),
-          const SizedBox(width: 8),
-          Text(
-            'PRACTICE',
-            style: TextStyle(color: TpColors.gold, fontWeight: FontWeight.w900, letterSpacing: 2, fontSize: m.h * 0.042),
+          const SizedBox(width: 6),
+          Flexible(
+            child: _HudPill(table: c.table, height: m.topBarHeight * 0.66),
           ),
           const Spacer(),
+          _IconButton(
+            icon: Icons.chat_bubble_rounded,
+            size: iconSize,
+            tooltip: 'Chat',
+            locked: true,
+            onTap: () => showComingSoon(context, 'Table chat'),
+          ),
+          _IconButton(icon: Icons.mic_rounded, size: iconSize, tooltip: 'Voice', locked: true, onTap: () => showComingSoon(context, 'Voice chat')),
           _IconButton(
             icon: Icons.help_outline_rounded,
             size: iconSize,
@@ -407,6 +432,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
       final rect = m.seatRectAt(pos);
       final isTurn = t.phase == TablePhase.playing && t.turnSeat == seat.index;
       final isWinner = t.phase == TablePhase.roundOver && (t.lastResult?.winners.any((w) => w.seat == seat.index) ?? false);
+      final isDealer = t.dealer == seat.index;
       final block = isHuman
           ? _HumanSeat(
               metrics: m,
@@ -417,6 +443,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
               action: c.actionLabels[seat.playerId],
               pulse: _pulse,
               dealRound: _dealtRound,
+              isDealer: isDealer,
             )
           : _OpponentSeat(
               metrics: m,
@@ -432,6 +459,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
               sideways: pos == SeatPos.topCentre,
               seatCount: t.seats.length,
               showWinCards: isWinner && (t.lastResult?.revealed.isNotEmpty ?? false),
+              isDealer: isDealer,
             );
       widgets.add(isHuman ? Positioned.fromRect(rect: m.humanInfo, child: block) : Positioned.fromRect(rect: rect, child: block));
       if (isHuman) {
@@ -455,163 +483,128 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     return widgets;
   }
 
-  /// Where the cards fly from: the dealer's seat this hand (a little inside the table).
-  Offset _dealerPoint(Table t, TableMetrics m) {
-    final dealerSeat = t.seats[t.dealer];
-    final from = (dealerSeat == null || !dealerSeat.isBot) ? m.humanCards.center : _seatPoint(m, t.dealer);
-    return Offset.lerp(from, m.potCentre, 0.35)!;
-  }
+  /// Where the cards fly from: the card shoe on the table.
+  Offset _dealerPoint(Table t, TableMetrics m) => HallImage.shoeOnScreen(m.size, m.table);
 
   // ---------- action bar ----------
 
+  /// Left to right like the table mockup: PACK / FOLD, SHOW or SIDESHOW, the stake stepper (− amount +),
+  /// the gold CHAAL button and the round BLIND toggle (tap it to see your cards).
   Widget _actionBar(Table? t, TableMetrics m) {
     final you = t?.seatOf(PracticeController.youId);
     final allowed = (t != null && you != null) ? t.viewFor(PracticeController.youId).allowedActions.toSet() : <ActionType>{};
     bool ok(ActionType a) => allowed.contains(a);
     final stake = t?.stake ?? GameConfig.boot;
-    final chaalCost = you != null && you.seen ? stake * 2 : stake;
-    final options = (t == null) ? <int>[] : _raiseOptions(t);
+    final seen = you?.seen ?? false;
+    int cost(int level) => seen ? level * 2 : level;
+
+    // Stake levels you can play now: the current stake (a plain chaal) and every raise you can afford.
+    final raises = (t == null || !ok(ActionType.raise)) ? <int>[] : _raiseOptions(t);
+    final levels = [stake, ...raises];
+    final key = (t?.roundNumber ?? 0, stake, seen);
+    if (key != _pickKey) {
+      _pickKey = key;
+      _pick = 0;
+    }
+    final pick = _pick.clamp(0, levels.length - 1);
+    final level = levels[pick];
+
     final contenders = t?.seats.whereType<Seat>().where((x) => x.status == SeatStatus.active).length ?? 0;
     final sideShowTarget = (t != null && you != null) ? t.sideShowTarget(you) : null;
-    final buttons = <Widget>[
-      ActionButton(
-        label: 'Blind',
-        sub: 'pay $stake',
-        color: TpColors.green,
-        height: m.buttonHeight,
-        enabled: you != null && !you.seen && ok(ActionType.chaal),
-        onTap: () => _act(ActionType.chaal),
-      ),
-      ActionButton(
-        label: 'Seen',
-        sub: 'look',
-        color: TpColors.blue,
-        height: m.buttonHeight,
-        enabled: you != null && !you.seen && ok(ActionType.seen),
-        onTap: () => _act(ActionType.seen),
-      ),
-      // When you cannot pay the chaal, this slot becomes All-in.
-      if (ok(ActionType.allIn))
-        ActionButton(
-          label: 'All-in',
-          sub: 'put in ${you?.chips ?? 0}',
-          color: TpColors.allIn,
-          height: m.buttonHeight,
-          enabled: true,
-          onTap: () => _act(ActionType.allIn),
-        )
-      else
-        ActionButton(
-          label: 'Chaal',
-          sub: 'pay $chaalCost',
-          color: TpColors.green,
-          height: m.buttonHeight,
-          enabled: you != null && you.seen && ok(ActionType.chaal),
-          onTap: () => _act(ActionType.chaal),
-        ),
-      ActionButton(
-        label: 'Raise',
-        sub: options.isEmpty ? 'not now' : 'to ${options.first}+',
-        color: TpColors.orange,
-        height: m.buttonHeight,
-        enabled: ok(ActionType.raise) && options.isNotEmpty,
-        onTap: () => setState(() => _raiseOpen = !_raiseOpen),
-      ),
-      // With three or more players in the hand this slot is Side Show; with two it is Show.
-      if (contenders >= 3)
-        ActionButton(
-          label: 'Side Show',
-          sub: ok(ActionType.sideShow) ? 'vs ${sideShowTarget?.displayName ?? ''}' : 'both Seen',
-          color: TpColors.sideShow,
-          height: m.buttonHeight,
-          enabled: ok(ActionType.sideShow),
-          onTap: () => _act(ActionType.sideShow),
-        )
-      else
-        ActionButton(
-          label: 'Show',
-          sub: 'compare',
-          color: TpColors.goldDark,
-          height: m.buttonHeight,
-          enabled: ok(ActionType.show),
-          onTap: () => _act(ActionType.show),
-        ),
-      ActionButton(
-        label: 'Pack',
-        sub: 'fold',
-        color: TpColors.danger,
-        height: m.buttonHeight,
-        enabled: ok(ActionType.pack),
-        onTap: () => _act(ActionType.pack),
-      ),
-    ];
+    final bh = m.buttonHeight;
+    final gap = SizedBox(width: m.w * 0.008);
+
+    final Widget main = ok(ActionType.allIn)
+        // When you cannot pay the chaal, the gold button becomes All-in.
+        ? ActionButton(
+            key: const ValueKey('act-allin'),
+            label: 'ALL-IN',
+            sub: formatChips(you?.chips ?? 0),
+            kind: ButtonKind.gold,
+            height: bh,
+            enabled: true,
+            onTap: () => _act(ActionType.allIn),
+          )
+        : ActionButton(
+            key: const ValueKey('act-chaal'),
+            label: 'CHAAL',
+            sub: '${seen ? '' : 'blind · '}${formatChips(cost(level))}',
+            kind: ButtonKind.gold,
+            height: bh,
+            enabled: you != null && ok(ActionType.chaal),
+            onTap: () => pick == 0 ? _act(ActionType.chaal) : _act(ActionType.raise, amount: level),
+          );
+
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: m.w * 0.012, vertical: m.h * 0.01),
+      padding: EdgeInsets.symmetric(horizontal: m.w * 0.01, vertical: m.h * 0.01),
       decoration: BoxDecoration(
-        color: const Color(0xCC1A0B2A),
-        borderRadius: BorderRadius.circular(m.h * 0.04),
-        border: Border.all(color: const Color(0x66FFD166), width: 1),
+        gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xE63A1028), Color(0xF21C0714)]),
+        borderRadius: BorderRadius.circular(m.h * 0.05),
+        border: Border.all(color: const Color(0xAAF5D061), width: 1.2),
+        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, -2))],
       ),
       child: Row(
         children: [
-          for (var i = 0; i < buttons.length; i++) ...[if (i > 0) SizedBox(width: m.w * 0.008), Expanded(child: buttons[i])],
+          Expanded(
+            flex: 12,
+            child: ActionButton(
+              key: const ValueKey('act-pack'),
+              label: 'PACK / FOLD',
+              sub: 'give up',
+              kind: ButtonKind.red,
+              height: bh,
+              enabled: ok(ActionType.pack),
+              onTap: () => _act(ActionType.pack),
+            ),
+          ),
+          gap,
+          // With three or more players in the hand this is Side Show; with two it is Show.
+          Expanded(
+            flex: 11,
+            child: contenders >= 3
+                ? ActionButton(
+                    key: const ValueKey('act-sideshow'),
+                    label: 'SIDESHOW',
+                    sub: ok(ActionType.sideShow) ? 'vs ${sideShowTarget?.displayName ?? ''}' : 'both Seen',
+                    kind: ButtonKind.blue,
+                    height: bh,
+                    enabled: ok(ActionType.sideShow),
+                    onTap: () => _act(ActionType.sideShow),
+                  )
+                : ActionButton(
+                    key: const ValueKey('act-show'),
+                    label: 'SHOW',
+                    sub: 'compare',
+                    kind: ButtonKind.yellow,
+                    height: bh,
+                    enabled: ok(ActionType.show),
+                    onTap: () => _act(ActionType.show),
+                  ),
+          ),
+          gap,
+          Expanded(
+            flex: 13,
+            child: _StakeStepper(
+              height: bh,
+              amount: cost(level),
+              raised: pick > 0,
+              canDown: pick > 0,
+              canUp: pick < levels.length - 1,
+              onDown: () {
+                widget.settings.play(Sfx.tap);
+                setState(() => _pick = pick - 1);
+              },
+              onUp: () {
+                widget.settings.play(Sfx.tap);
+                setState(() => _pick = pick + 1);
+              },
+            ),
+          ),
+          gap,
+          Expanded(flex: 13, child: main),
+          gap,
+          _BlindToggle(height: bh, seen: seen, enabled: you != null && !seen && ok(ActionType.seen), onTap: () => _act(ActionType.seen)),
         ],
-      ),
-    );
-  }
-
-  // ---------- raise panel ----------
-
-  Widget _raisePanel(Table t, TableMetrics m) {
-    final options = _raiseOptions(t);
-    return Positioned(
-      left: m.w * 0.22,
-      right: m.w * 0.22,
-      bottom: m.actionBar.height + m.h * 0.04,
-      child: Container(
-        padding: EdgeInsets.all(m.h * 0.025),
-        decoration: BoxDecoration(
-          color: TpColors.panel,
-          borderRadius: BorderRadius.circular(m.h * 0.03),
-          border: Border.all(color: TpColors.gold, width: 1.5),
-          boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 18)],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Raise the stake (now ${t.stake})',
-              style: TextStyle(fontWeight: FontWeight.w900, fontSize: m.h * 0.04, color: TpColors.gold),
-            ),
-            SizedBox(height: m.h * 0.02),
-            Row(
-              children: [
-                for (var i = 0; i < options.length; i++) ...[
-                  if (i > 0) SizedBox(width: m.w * 0.01),
-                  Expanded(
-                    child: ActionButton(
-                      label: '${options[i]}',
-                      sub: 'raise to',
-                      color: TpColors.orange,
-                      height: m.buttonHeight * 1.1,
-                      enabled: true,
-                      onTap: () {
-                        setState(() => _raiseOpen = false);
-                        _act(ActionType.raise, amount: options[i]);
-                      },
-                    ),
-                  ),
-                ],
-                if (options.isEmpty)
-                  Expanded(
-                    child: Text('No raise is possible right now.', style: TextStyle(fontSize: m.h * 0.035)),
-                  ),
-              ],
-            ),
-            SizedBox(height: m.h * 0.015),
-            TextButton(onPressed: () => setState(() => _raiseOpen = false), child: const Text('Cancel')),
-          ],
-        ),
       ),
     );
   }
@@ -667,10 +660,10 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
               ),
             SizedBox(height: m.h * 0.01),
             Text(
-              s.net >= 0 ? '+${s.net} chips' : '${s.net} chips',
+              s.net >= 0 ? '+${formatChips(s.net)} chips' : '${formatChips(s.net)} chips',
               style: TextStyle(fontSize: m.h * 0.085, fontWeight: FontWeight.w900, color: s.net >= 0 ? Colors.greenAccent : Colors.redAccent),
             ),
-            Text('Your chips: ${s.balance}', style: TextStyle(fontSize: m.h * 0.04)),
+            Text('Your chips: ${formatChips(s.balance)}', style: TextStyle(fontSize: m.h * 0.04)),
             SizedBox(height: m.h * 0.025),
             Row(
               children: [
@@ -865,7 +858,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
               style: TextStyle(fontSize: m.h * 0.07, fontWeight: FontWeight.w900, color: TpColors.gold),
             ),
             SizedBox(height: m.h * 0.015),
-            Text('Your chips: ${c.chips.balance}', style: TextStyle(fontSize: m.h * 0.045)),
+            Text('Your chips: ${formatChips(c.chips.balance)}', style: TextStyle(fontSize: m.h * 0.045)),
             Text(
               'Practice chips have no money value.',
               style: TextStyle(color: TpColors.muted, fontSize: m.h * 0.034),
@@ -918,20 +911,117 @@ class _Overlay extends StatelessWidget {
 }
 
 class _IconButton extends StatelessWidget {
-  const _IconButton({required this.icon, required this.size, required this.tooltip, required this.onTap});
+  const _IconButton({required this.icon, required this.size, required this.tooltip, required this.onTap, this.locked = false});
   final IconData icon;
   final double size;
   final String tooltip;
   final VoidCallback onTap;
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
     return IconButton(
       tooltip: tooltip,
       iconSize: size,
+      padding: EdgeInsets.zero,
       constraints: BoxConstraints.tightFor(width: size * 1.7, height: size * 1.7),
       onPressed: onTap,
-      icon: Icon(icon, color: TpColors.text),
+      icon: Container(
+        width: size * 1.45,
+        height: size * 1.45,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: const Color(0xCC2A0C1E),
+          border: Border.all(color: TpColors.goldDeep, width: 1.4),
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            Icon(icon, color: locked ? TpColors.muted : TpColors.goldBright, size: size * 0.8),
+            if (locked)
+              Positioned(
+                right: -size * 0.08,
+                bottom: -size * 0.08,
+                child: Icon(Icons.lock_rounded, color: TpColors.goldBright, size: size * 0.42),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// TEEN PATTI · Boot · Pot, in one gold-rimmed pill. Boot and pot come straight from the table state.
+class _HudPill extends StatelessWidget {
+  const _HudPill({required this.table, required this.height});
+  final Table? table;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final boot = table?.config.boot ?? GameConfig.boot;
+    final pot = table?.pot ?? 0;
+    final small = TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: height * 0.36, fontFeatures: tabularFigures);
+    final dot = Text('  ·  ', style: small.copyWith(color: TpColors.goldDeep));
+    return Container(
+      height: height,
+      padding: EdgeInsets.symmetric(horizontal: height * 0.4),
+      decoration: BoxDecoration(
+        color: const Color(0xCC1C0714),
+        borderRadius: BorderRadius.circular(height / 2),
+        border: Border.all(color: TpColors.goldDeep, width: 1.4),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('TEEN PATTI', style: tpDisplay(height * 0.4, spacing: 1)),
+            dot,
+            Text('Boot ', style: small.copyWith(color: TpColors.muted)),
+            ChipIcon(size: height * 0.38),
+            Text(' ${formatChips(boot)}', style: small),
+            dot,
+            Text('Pot ', style: small.copyWith(color: TpColors.muted)),
+            ChipIcon(size: height * 0.38),
+            // Rolls exactly like the centre pot, so the two never disagree on screen.
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: pot.toDouble()),
+              duration: const Duration(milliseconds: 350),
+              builder: (context, v, _) => Text(' ${formatChips(v.round())}', style: small),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The dealer button, beside the avatar of whoever deals this hand.
+class _DealerBadge extends StatelessWidget {
+  const _DealerBadge({required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Dealer',
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: const Color(0xFFFFF6D6),
+          border: Border.all(color: TpColors.goldDeep, width: size * 0.1),
+          boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 3, offset: Offset(0, 1))],
+        ),
+        child: Text(
+          'D',
+          style: TextStyle(color: const Color(0xFF4A1A06), fontWeight: FontWeight.w900, fontSize: size * 0.55, height: 1),
+        ),
+      ),
     );
   }
 }
@@ -979,41 +1069,47 @@ class _PotBlock extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            'POT',
-            style: TextStyle(
-              color: TpColors.gold,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 3,
-              fontSize: 13,
-              shadows: const [Shadow(blurRadius: 4, color: Colors.black)],
+          _ChipStack(count: _stackSize(pot, boot)),
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0xDD1C0714),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: TpColors.goldBright, width: 1.4),
+              boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 6)],
             ),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _ChipStack(count: _stackSize(pot, boot)),
-              const SizedBox(width: 8),
-              // The number rolls to the engine's pot value; it never shows a value the engine has not set.
-              TweenAnimationBuilder<double>(
-                tween: Tween(end: pot.toDouble()),
-                duration: const Duration(milliseconds: 350),
-                builder: (context, v, _) => Text(
-                  '${v.round()}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 32,
-                    shadows: [Shadow(blurRadius: 6, color: Colors.black)],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'POT',
+                  style: TextStyle(color: TpColors.goldBright, fontWeight: FontWeight.w900, letterSpacing: 2, fontSize: 15),
+                ),
+                const SizedBox(width: 8),
+                const ChipIcon(size: 16),
+                const SizedBox(width: 4),
+                // The number rolls to the engine's pot value; it never shows a value the engine has not set.
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: pot.toDouble()),
+                  duration: const Duration(milliseconds: 350),
+                  builder: (context, v, _) => Text(
+                    formatChips(v.round()),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24, fontFeatures: tabularFigures),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 3),
           Text(
-            'BOOT $boot  ·  STAKE $stake',
-            style: const TextStyle(color: TpColors.gold, fontWeight: FontWeight.w700, fontSize: 12),
+            'STAKE ${formatChips(stake)}',
+            style: const TextStyle(
+              color: TpColors.goldBright,
+              fontWeight: FontWeight.w800,
+              fontSize: 12,
+              shadows: [Shadow(blurRadius: 4, color: Colors.black)],
+            ),
           ),
         ],
       ),
@@ -1154,23 +1250,44 @@ class _FlyingChipState extends State<_FlyingChip> with SingleTickerProviderState
   }
 }
 
-/// One button in the action bar, with a press animation and a clear disabled state.
+/// Colour sets for the glossy table buttons, as in the table mockup.
+enum ButtonKind {
+  red(Color(0xFFFF5A5A), Color(0xFFD7262E), Color(0xFF8E0F18), Colors.white),
+  yellow(Color(0xFFFFE27A), Color(0xFFF5B416), Color(0xFFB06F05), Color(0xFF4A2A02)),
+  blue(Color(0xFF6FB2FF), Color(0xFF2468E0), Color(0xFF123A8C), Colors.white),
+  gold(Color(0xFFFFF0B8), Color(0xFFF2C24B), Color(0xFFB07A1C), Color(0xFF4A1A06)),
+  green(Color(0xFF5FE0A0), Color(0xFF1B9A5E), Color(0xFF0D5A36), Colors.white),
+  plum(Color(0xFF9A4A78), Color(0xFF5A1838), Color(0xFF2A0C1E), Colors.white);
+
+  const ButtonKind(this.top, this.mid, this.edge, this.text);
+  final Color top;
+  final Color mid;
+  final Color edge;
+  final Color text;
+}
+
+/// A glossy, slightly 3D casino button: a bright top fading into the base colour, a white gloss band on the
+/// upper half, a darker lip underneath, and bold uppercase lettering. It sinks when pressed.
 class ActionButton extends StatefulWidget {
   const ActionButton({
     super.key,
     required this.label,
     required this.sub,
-    required this.color,
     required this.height,
     required this.enabled,
     required this.onTap,
+    this.kind,
+    this.color,
   });
   final String label;
   final String sub;
-  final Color color;
   final double height;
   final bool enabled;
   final VoidCallback onTap;
+
+  /// One of the table colour sets. When null, [color] is used.
+  final ButtonKind? kind;
+  final Color? color;
 
   @override
   State<ActionButton> createState() => _ActionButtonState();
@@ -1179,53 +1296,297 @@ class ActionButton extends StatefulWidget {
 class _ActionButtonState extends State<ActionButton> {
   bool _down = false;
 
+  ButtonKind? get _kind {
+    if (widget.kind != null) return widget.kind;
+    final c = widget.color;
+    if (c == TpColors.green || c == TpColors.emerald) return ButtonKind.green;
+    if (c == TpColors.danger || c == TpColors.ruby) return ButtonKind.red;
+    if (c == TpColors.grey) return ButtonKind.plum;
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final enabled = widget.enabled;
-    final base = enabled ? widget.color : const Color(0xFF3A3346);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: enabled ? (_) => setState(() => _down = true) : null,
-      onTapCancel: () => setState(() => _down = false),
-      onTapUp: enabled
-          ? (_) {
-              setState(() => _down = false);
-              widget.onTap();
-            }
-          : null,
-      child: AnimatedScale(
-        scale: _down ? 0.95 : 1,
-        duration: const Duration(milliseconds: 90),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          height: widget.height,
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+    final h = widget.height;
+    final k = _kind;
+    final base = widget.color ?? TpColors.plum;
+    final top = enabled ? (k?.top ?? Color.lerp(base, Colors.white, 0.35)!) : const Color(0xFF4A3442);
+    final mid = enabled ? (k?.mid ?? base) : const Color(0xFF34202E);
+    final edge = enabled ? (k?.edge ?? Color.lerp(base, Colors.black, 0.45)!) : const Color(0xFF1E1018);
+    final fg = enabled ? (k?.text ?? Colors.white) : Colors.white38;
+    final lip = h * 0.07;
+    final radius = BorderRadius.circular(h * 0.26);
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: '${widget.label}, ${widget.sub}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: enabled
+            ? (_) {
+                setState(() => _down = false);
+                widget.onTap();
+              }
+            : null,
+        child: SizedBox(
+          height: h,
+          child: Stack(
+            children: [
+              // The darker lip under the button.
+              Positioned.fill(
+                top: lip,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: edge,
+                    borderRadius: radius,
+                    boxShadow: enabled ? const [BoxShadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 3))] : null,
+                  ),
+                ),
+              ),
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 70),
+                left: 0,
+                right: 0,
+                top: _down ? lip * 0.8 : 0,
+                bottom: _down ? 0 : lip,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, mid]),
+                    border: Border.all(color: enabled ? Colors.white.withValues(alpha: 0.55) : Colors.white10, width: 1.2),
+                  ),
+                  child: Stack(
+                    children: [
+                      // Gloss on the upper half.
+                      Positioned(
+                        left: h * 0.12,
+                        right: h * 0.12,
+                        top: h * 0.04,
+                        height: h * 0.32,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(h),
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.white.withValues(alpha: enabled ? 0.45 : 0.06),
+                                Colors.white.withValues(alpha: 0),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Center(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: h * 0.12),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  widget.label,
+                                  style: TextStyle(
+                                    color: fg,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: h * 0.3,
+                                    letterSpacing: 0.4,
+                                    height: 1.05,
+                                    shadows: fg == Colors.white
+                                        ? const [Shadow(blurRadius: 2, color: Color(0x99000000), offset: Offset(0, 1))]
+                                        : null,
+                                  ),
+                                ),
+                                Text(
+                                  widget.sub,
+                                  style: TextStyle(
+                                    color: fg.withValues(alpha: 0.85),
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: h * 0.18,
+                                    fontFeatures: tabularFigures,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The stake control: − and + step through the stakes you can afford; the middle shows what you will pay.
+/// Stepping above the current stake turns the gold CHAAL into a raise.
+class _StakeStepper extends StatelessWidget {
+  const _StakeStepper({
+    required this.height,
+    required this.amount,
+    required this.raised,
+    required this.canDown,
+    required this.canUp,
+    required this.onDown,
+    required this.onUp,
+  });
+  final double height;
+  final int amount;
+  final bool raised;
+  final bool canDown;
+  final bool canUp;
+  final VoidCallback onDown;
+  final VoidCallback onUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = height * 0.93;
+    Widget round(IconData icon, bool on, VoidCallback tap, String label, String key) => Semantics(
+      button: true,
+      enabled: on,
+      label: label,
+      child: GestureDetector(
+        key: ValueKey(key),
+        behavior: HitTestBehavior.opaque,
+        onTap: on ? tap : null,
+        child: Container(
+          width: h * 0.62,
+          height: h * 0.62,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.height * 0.3),
+            shape: BoxShape.circle,
+            gradient: on ? goldGradient : null,
+            color: on ? null : const Color(0xFF3A2433),
+            border: Border.all(color: on ? const Color(0xFFFFF6D6) : Colors.white12),
+            boxShadow: on ? const [BoxShadow(color: Colors.black54, blurRadius: 3, offset: Offset(0, 2))] : null,
+          ),
+          child: Icon(icon, size: h * 0.42, color: on ? const Color(0xFF4A1A06) : Colors.white24),
+        ),
+      ),
+    );
+    return Container(
+      height: h,
+      padding: EdgeInsets.symmetric(horizontal: h * 0.1),
+      decoration: BoxDecoration(
+        color: const Color(0xCC1C0714),
+        borderRadius: BorderRadius.circular(h / 2),
+        border: Border.all(color: raised ? TpColors.goldBright : const Color(0x88F5D061), width: raised ? 1.8 : 1.2),
+      ),
+      child: Row(
+        children: [
+          round(Icons.remove_rounded, canDown, onDown, 'Lower stake', 'stake-down'),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ChipIcon(size: h * 0.3),
+                      SizedBox(width: h * 0.06),
+                      Text(
+                        formatChips(amount),
+                        key: const ValueKey('stake-amount'),
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: h * 0.32, fontFeatures: tabularFigures),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    raised ? 'RAISE' : 'STAKE',
+                    style: TextStyle(
+                      color: raised ? TpColors.goldBright : TpColors.muted,
+                      fontWeight: FontWeight.w900,
+                      fontSize: h * 0.17,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          round(Icons.add_rounded, canUp, onUp, 'Raise stake', 'stake-up'),
+        ],
+      ),
+    );
+  }
+}
+
+/// The round BLIND toggle: an empty ring while you play blind; tap it to see your cards and it fills and reads SEEN.
+class _BlindToggle extends StatelessWidget {
+  const _BlindToggle({required this.height, required this.seen, required this.enabled, required this.onTap});
+  final double height;
+  final bool seen;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = height * 0.93;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      toggled: seen,
+      label: seen ? 'SEEN, cards seen' : 'BLIND, tap to see cards',
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: const ValueKey('act-see'),
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? onTap : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          height: h,
+          padding: EdgeInsets.only(left: h * 0.14, right: h * 0.3),
+          decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color.lerp(base, Colors.white, enabled ? 0.22 : 0.04)!, base],
+              colors: seen ? const [Color(0xFF2E9E6A), Color(0xFF0D4F35)] : const [Color(0xFF6A2A58), Color(0xFF3A1028)],
             ),
-            border: Border.all(color: enabled ? Colors.white54 : Colors.white10, width: 1),
-            boxShadow: enabled && !_down ? [BoxShadow(color: base.withValues(alpha: 0.5), blurRadius: 8, offset: const Offset(0, 3))] : null,
+            borderRadius: BorderRadius.circular(h / 2),
+            border: Border.all(color: const Color(0xAAF5D061), width: 1.2),
+            boxShadow: enabled ? [BoxShadow(color: TpColors.goldBright.withValues(alpha: 0.35), blurRadius: 10)] : null,
           ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.label,
-                  style: TextStyle(color: enabled ? Colors.white : Colors.white38, fontWeight: FontWeight.w900, fontSize: widget.height * 0.36),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: h * 0.5,
+                height: h * 0.5,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: seen ? TpColors.goldBright : Colors.transparent,
+                  border: Border.all(color: TpColors.goldBright, width: h * 0.06),
                 ),
-                Text(
-                  widget.sub,
-                  style: TextStyle(color: enabled ? Colors.white70 : Colors.white24, fontWeight: FontWeight.w600, fontSize: widget.height * 0.2),
-                ),
-              ],
-            ),
+                child: seen ? Icon(Icons.visibility_rounded, size: h * 0.3, color: const Color(0xFF0D4F35)) : null,
+              ),
+              SizedBox(width: h * 0.14),
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    seen ? 'SEEN' : 'BLIND',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: h * 0.28, height: 1.05),
+                  ),
+                  Text(
+                    seen ? 'cards open' : 'tap to see',
+                    style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, fontSize: h * 0.17),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -1249,6 +1610,7 @@ class _OpponentSeat extends StatelessWidget {
     required this.packTo,
     required this.showWinCards,
     required this.seatCount,
+    required this.isDealer,
     this.sideways = false,
   });
   final TableMetrics metrics;
@@ -1263,6 +1625,7 @@ class _OpponentSeat extends StatelessWidget {
   final Offset packTo;
   final bool showWinCards;
   final int seatCount;
+  final bool isDealer;
   final bool sideways;
 
   @override
@@ -1294,6 +1657,12 @@ class _OpponentSeat extends StatelessWidget {
               bottom: -avatar * 0.12,
               child: _ActionBubble(text: action!, height: avatar * 0.4),
             ),
+          if (isDealer)
+            Positioned(
+              left: -avatar * 0.02,
+              top: -avatar * 0.08,
+              child: _DealerBadge(size: avatar * 0.34),
+            ),
         ],
       ),
     );
@@ -1317,10 +1686,11 @@ class _OpponentSeat extends StatelessWidget {
               if (i < sv.cardCount)
                 Positioned(
                   left: i * cardW * 0.7,
-                  top: 0,
+                  top: (i - 1).abs() * cardW * 0.04,
                   child: DealIn(
                     key: ValueKey('op-$dealRound-${seat.index}-$i'),
                     from: dealFrom,
+                    restAngle: (i - 1) * 0.08,
                     // One card to each player in turn, three times round the table.
                     delay: Duration(milliseconds: 70 * (i * seatCount + seat.index)),
                     child: FlipCard(
@@ -1328,6 +1698,7 @@ class _OpponentSeat extends StatelessWidget {
                       card: sv.cards != null && i < sv.cards!.length ? sv.cards![i] : const Card(14, 0),
                       width: cardW,
                       highlight: showWinCards,
+                      delay: Duration(milliseconds: 110 * i),
                     ),
                   ),
                 ),
@@ -1376,6 +1747,7 @@ class _HumanSeat extends StatelessWidget {
     required this.action,
     required this.pulse,
     required this.dealRound,
+    required this.isDealer,
   });
   final TableMetrics metrics;
   final Seat seat;
@@ -1385,6 +1757,7 @@ class _HumanSeat extends StatelessWidget {
   final String? action;
   final Animation<double> pulse;
   final int dealRound;
+  final bool isDealer;
 
   @override
   Widget build(BuildContext context) {
@@ -1415,6 +1788,12 @@ class _HumanSeat extends StatelessWidget {
                   right: -avatar * 0.42,
                   bottom: -avatar * 0.12,
                   child: _ActionBubble(text: action!, height: avatar * 0.4),
+                ),
+              if (isDealer)
+                Positioned(
+                  left: -avatar * 0.02,
+                  top: -avatar * 0.08,
+                  child: _DealerBadge(size: avatar * 0.34),
                 ),
             ],
           ),
@@ -1476,16 +1855,18 @@ class _HumanCards extends StatelessWidget {
               if (i < sv.cardCount)
                 Positioned(
                   left: i * cardW * 0.7,
-                  top: 0,
+                  top: (i - 1).abs() * cardW * 0.06,
                   child: DealIn(
                     key: ValueKey('hu-$dealRound-$i'),
                     from: dealFrom,
+                    restAngle: (i - 1) * 0.11,
                     delay: Duration(milliseconds: 70 * (i * seatCount + seat.index)),
                     child: FlipCard(
                       faceUp: showFaces,
                       card: showFaces && i < sv.cards!.length ? sv.cards![i] : const Card(14, 0),
                       width: cardW,
                       highlight: highlight,
+                      delay: Duration(milliseconds: 120 * i),
                     ),
                   ),
                 ),
@@ -1529,13 +1910,23 @@ class _ChipsLine extends StatelessWidget {
   Widget build(BuildContext context) {
     return FittedBox(
       fit: BoxFit.scaleDown,
-      child: Text(
-        contributed > 0 ? '$chips  ·  bet $contributed' : '$chips',
-        style: TextStyle(
-          color: TpColors.gold,
-          fontWeight: FontWeight.w800,
-          fontSize: size,
-          shadows: const [Shadow(blurRadius: 3, color: Colors.black)],
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: size * 0.4, vertical: size * 0.05),
+        decoration: BoxDecoration(
+          color: const Color(0xB31C0714),
+          borderRadius: BorderRadius.circular(size),
+          border: Border.all(color: const Color(0x88F5D061)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ChipIcon(size: size * 0.9),
+            SizedBox(width: size * 0.25),
+            Text(
+              contributed > 0 ? '${formatChips(chips)}  ·  bet ${formatChips(contributed)}' : formatChips(chips),
+              style: TextStyle(color: TpColors.goldBright, fontWeight: FontWeight.w800, fontSize: size, fontFeatures: tabularFigures),
+            ),
+          ],
         ),
       ),
     );

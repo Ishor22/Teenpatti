@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect, Size;
 
 import 'playing_card.dart' show cardAspect;
@@ -170,5 +171,36 @@ class TableMetrics {
     if (slot == 0) return humanCards.center;
     final r = seatRects[slot];
     return Offset(r.center.dx, r.top + opponentAvatar / 2);
+  }
+}
+
+/// The table hall picture (assets/images/table_hall.jpg) and where its wooden table sits inside it.
+class HallImage {
+  static const asset = 'assets/images/table_hall.jpg';
+  static const size = Size(1344, 756);
+
+  /// Outer edge of the table's wooden rail, in image pixels.
+  static const railRect = Rect.fromLTRB(85, 222, 1262, 700);
+
+  /// The card shoe on the far side of the table, in image pixels. Cards are dealt from here.
+  static const shoe = Offset(800, 266);
+
+  /// Where the card shoe appears on screen.
+  static Offset shoeOnScreen(Size screen, Rect table) {
+    final r = placement(screen, table);
+    return Offset(r.left + shoe.dx * r.width / size.width, r.top + shoe.dy * r.height / size.height);
+  }
+
+  /// Where to draw the picture so its table lines up with [table] on a [screen], while the picture still covers
+  /// the whole screen (no empty bands on very wide or very tall screens).
+  static Rect placement(Size screen, Rect table) {
+    final cover = math.max(screen.width / size.width, screen.height / size.height);
+    final fit = table.width / railRect.width;
+    final s = math.max(cover, fit);
+    final w = size.width * s;
+    final h = size.height * s;
+    final left = (table.center.dx - railRect.center.dx * s).clamp(screen.width - w, 0.0);
+    final top = (table.center.dy - railRect.center.dy * s).clamp(screen.height - h, 0.0);
+    return Rect.fromLTWH(left, top, w, h);
   }
 }

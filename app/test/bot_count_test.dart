@@ -307,6 +307,7 @@ void main() {
           final chips = await PracticeChips.load(store);
           final controller = PracticeController(chips: chips, botCount: bots, random: Random(3));
           final settings = AppSettings(store)..load();
+          await precacheHall(tester);
           await tester.pumpWidget(
             MaterialApp(
               theme: teenPattiTheme(),
@@ -347,6 +348,7 @@ void main() {
         final chips = await PracticeChips.load(store);
         final controller = PracticeController(chips: chips, botCount: bots, random: Random(7));
         final settings = AppSettings(store)..load();
+        await precacheHall(tester);
         await tester.pumpWidget(
           MaterialApp(
             debugShowCheckedModeBanner: false,

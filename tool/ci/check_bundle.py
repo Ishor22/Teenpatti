@@ -40,7 +40,8 @@ def manifest_checks(path, version_code):
     check(app.get(A + 'debuggable') in (None, 'false'), 'not debuggable')
     for act in app.iter('activity'):
         if act.get(A + 'name', '').endswith('MainActivity'):
-            check(act.get(A + 'screenOrientation') == 'sensorLandscape', f"landscape ({act.get(A + 'screenOrientation')})")
+            # bundletool prints the enum value: 6 is sensorLandscape.
+            check(act.get(A + 'screenOrientation') in ('sensorLandscape', '6'), f"landscape ({act.get(A + 'screenOrientation')})")
 
 
 def elf_load_alignments(data):

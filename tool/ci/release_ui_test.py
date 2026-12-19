@@ -67,8 +67,9 @@ def shot(name):
 
 
 def chips_on_home():
-    label = wait_for(r'Practice chips\s+\d+')[0][0]
-    return int(re.search(r'Practice chips\s+(\d+)', label).group(1))
+    # The lobby shows chips as '5,000' (or '2.50 L' from one lakh); the spoken label is 'Practice chips 5,000'.
+    label = wait_for(r'Practice chips\s+[\d,.]+')[0][0]
+    return re.search(r'Practice chips\s+([\d,.]+(?:\s*(?:L|Cr))?)', label).group(1)
 
 
 def launch():
@@ -90,7 +91,7 @@ with open(f'{OUT}/01_home.png', 'rb') as f:
 assert w > h, f'not landscape: {w}x{h}'
 ok(f'start-up and landscape ({w}x{h}, {size.strip()})')
 assert find(r'Practice against 4 bots'), 'default should be 4 bots'
-assert chips_on_home() == 5000
+assert chips_on_home() == '5,000'
 ok('fresh install: 4 bots selected, 5000 practice chips')
 
 # Music: the audio service lists an active player owned by the app.
@@ -106,14 +107,14 @@ for bots in [4, 1, 2, 3]:
     tap(wait_for(rf'^{bots} Bots?\b')[0])
     time.sleep(1)
     assert find(rf'Practice against {bots} bots?\b'), f'selector did not switch to {bots}'
-    tap(wait_for(r'^PLAY$')[0])
+    tap(wait_for(r'^PLAY NOW$')[0])
     wait_for(r'^POT$', 15)
     time.sleep(4)
     ns = nodes()
     cpu = find(r'· CPU', ns)
     assert len(cpu) == bots, f'expected {bots} bots on the table, saw {[c[0] for c in cpu]}'
     ok(f'{bots} bot(s): table shows exactly {bots} opponents plus you')
-    tap_if(r'^Seen\b', ns)
+    tap_if(r'^BLIND, tap to see', ns)
     time.sleep(2)
     if bots in screens:
         shot(screens[bots])
@@ -128,9 +129,9 @@ for bots in [4, 1, 2, 3]:
             shot('05_side_show_prompt')
             tap_if(r'^Accept\b', ns)
             continue
-        tap_if(r'^Side Show\b', ns) or tap_if(r'^Show\b', ns)
+        tap_if(r'^SIDESHOW\b', ns) or tap_if(r'^SHOW\b', ns)
         time.sleep(0.4)
-        tap_if(r'^Chaal\b', nodes())
+        tap_if(r'^CHAAL\b', nodes())
         time.sleep(1)
     assert result, f'{bots} bot(s): hand did not reach the result panel'
     shot(f'06_result_{bots + 1}_players')

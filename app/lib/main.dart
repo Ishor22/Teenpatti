@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import 'settings.dart';
@@ -9,6 +11,10 @@ import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The Cinzel title font is open source; its licence appears in About > licences.
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(['Cinzel'], await rootBundle.loadString('assets/fonts/Cinzel-OFL.txt'));
+  });
   // Version 1.0 is offline: nothing here opens a network connection.
   // Teen Patti is a landscape game: lock the orientation and hide the system bars.
   await lockLandscape();

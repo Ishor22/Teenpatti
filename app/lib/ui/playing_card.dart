@@ -143,7 +143,9 @@ List<Offset> pipLayout(int rank) {
   }
 }
 
-/// Draws a face-up card: ivory body, rank and suit in both corners, pips or a large centre symbol.
+/// Draws a face-up card in the classic casino style: bright ivory stock with a fine grey edge, a serif rank and a
+/// small suit in the top-left corner (mirrored bottom-right), a large centre suit on aces, pips on number cards,
+/// a gold-framed panel on court cards, and a soft gloss across the top.
 class _FacePainter extends CustomPainter {
   _FacePainter(this.card);
   final Card card;
@@ -151,122 +153,210 @@ class _FacePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
-    final body = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(w * 0.09));
+    final rect = Offset.zero & size;
+    final body = RRect.fromRectAndRadius(rect, Radius.circular(w * 0.08));
     final ink = suitInk(card.suit);
 
     canvas.drawRRect(
       body,
       Paint()
         ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFFFFDF8), Color(0xFFF6EEDC)],
-        ).createShader(Offset.zero & size),
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFFFFF), Color(0xFFFBF7EE), Color(0xFFF1E9D8)],
+          stops: [0, 0.6, 1],
+        ).createShader(rect),
     );
     canvas.drawRRect(
-      body.deflate(w * 0.012),
+      body.deflate(w * 0.006),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = w * 0.012
-        ..color = const Color(0xFFB9A57E),
+        ..strokeWidth = math.max(0.8, w * 0.012)
+        ..color = const Color(0xFFBFB6A3),
     );
 
-    // Corner index: rank over a small suit, top-left; mirrored bottom-right.
+    // Corner index: a bold rank with the suit below it, top-left and mirrored bottom-right.
     final rankPainter = TextPainter(
       text: TextSpan(
         text: rankLabel(card.rank),
-        style: TextStyle(color: ink, fontSize: w * 0.3, fontWeight: FontWeight.w800, height: 1, fontFamily: 'Roboto'),
+        style: TextStyle(
+          color: ink,
+          fontSize: w * (card.rank == 10 ? 0.24 : 0.28),
+          fontWeight: FontWeight.w900,
+          height: 1,
+          fontFamily: 'Roboto',
+          letterSpacing: card.rank == 10 ? -w * 0.02 : 0,
+        ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    // The small suit sits clearly below the rank, so the two never overlap.
-    final cornerSuit = Rect.fromLTWH(w * 0.1, h * 0.27, w * 0.15, w * 0.15);
+    final cornerX = w * 0.065;
+    final cornerSuit = Rect.fromLTWH(cornerX + (rankPainter.width - w * 0.14) / 2, h * 0.215, w * 0.14, w * 0.14);
     for (final mirrored in [false, true]) {
       canvas.save();
       if (mirrored) {
         canvas.translate(w, h);
         canvas.rotate(math.pi);
       }
-      rankPainter.paint(canvas, Offset(w * 0.08, h * 0.03));
-      paintSuit(canvas, cornerSuit.translate(-w * 0.012, 0), card.suit, ink);
+      rankPainter.paint(canvas, Offset(cornerX, h * 0.045));
+      paintSuit(canvas, cornerSuit, card.suit, ink);
       canvas.restore();
     }
 
-    // Centre art.
-    final inset = w * 0.22;
-    final area = Rect.fromLTRB(inset, h * 0.2, w - inset, h * 0.8);
     if (card.rank >= 11 && card.rank <= 13) {
-      // Face card: a framed panel with the rank letter and the suit.
-      final frame = RRect.fromRectAndRadius(area.inflate(w * 0.02), Radius.circular(w * 0.05));
-      canvas.drawRRect(frame, Paint()..color = ink.withValues(alpha: 0.08));
+      // Court card: a gold-framed panel with a large serif letter and the suit above and below it.
+      final panel = RRect.fromRectAndRadius(Rect.fromLTRB(w * 0.27, h * 0.1, w * 0.73, h * 0.9), Radius.circular(w * 0.05));
       canvas.drawRRect(
-        frame,
+        panel,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [ink.withValues(alpha: 0.05), ink.withValues(alpha: 0.13)],
+          ).createShader(panel.outerRect),
+      );
+      canvas.drawRRect(
+        panel,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = w * 0.01
-          ..color = ink.withValues(alpha: 0.45),
+          ..strokeWidth = w * 0.022
+          ..shader = const LinearGradient(colors: [Color(0xFFF5D061), Color(0xFFC8932B), Color(0xFFF5D061)]).createShader(panel.outerRect),
       );
       final letter = TextPainter(
         text: TextSpan(
           text: rankLabel(card.rank),
-          style: TextStyle(color: ink, fontSize: w * 0.62, fontWeight: FontWeight.w900, height: 1, fontFamily: 'Roboto'),
+          style: TextStyle(color: ink, fontSize: w * 0.36, fontWeight: FontWeight.w900, height: 1, fontFamily: 'Cinzel'),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      letter.paint(canvas, Offset(w / 2 - letter.width / 2, h / 2 - letter.height / 2 - h * 0.02));
-      paintSuit(canvas, Rect.fromCenter(center: Offset(w / 2, h * 0.7), width: w * 0.2, height: w * 0.2), card.suit, ink);
+      // Keep the letter (Cinzel's Q has a long tail) inside the panel.
+      canvas.save();
+      canvas.clipRRect(panel.deflate(w * 0.02));
+      letter.paint(canvas, Offset(w / 2 - letter.width / 2, h / 2 - letter.height / 2));
+      canvas.restore();
+      final s = w * 0.15;
+      paintSuit(canvas, Rect.fromCenter(center: Offset(w / 2, h * 0.24), width: s, height: s), card.suit, ink);
+      canvas.save();
+      canvas.translate(w, h);
+      canvas.rotate(math.pi);
+      paintSuit(canvas, Rect.fromCenter(center: Offset(w / 2, h * 0.24), width: s, height: s), card.suit, ink);
+      canvas.restore();
     } else if (card.rank == 14) {
-      // Ace: one large suit.
-      paintSuit(canvas, Rect.fromCenter(center: Offset(w / 2, h / 2), width: w * 0.52, height: w * 0.52), card.suit, ink);
+      // Ace: one large suit, with a soft shadow so it reads as printed ink.
+      final big = Rect.fromCenter(center: Offset(w * 0.53, h * 0.55), width: w * 0.58, height: w * 0.58);
+      canvas.save();
+      canvas.translate(w * 0.01, w * 0.015);
+      paintSuit(canvas, big, card.suit, Colors.black.withValues(alpha: 0.12));
+      canvas.restore();
+      paintSuit(canvas, big, card.suit, ink);
     } else {
-      // Number card: pips in the centre area.
-      final pipArea = Rect.fromLTRB(w * 0.24, h * 0.2, w * 0.76, h * 0.8);
-      final pipSize = w * 0.15;
+      // Number card: pips, the lower half turned upside down like a printed deck.
+      final pipArea = Rect.fromLTRB(w * 0.27, h * 0.17, w * 0.73, h * 0.83);
+      final pipSize = w * 0.16;
       for (final p in pipLayout(card.rank)) {
         final c = Offset(pipArea.left + pipArea.width * p.dx, pipArea.top + pipArea.height * p.dy);
-        paintSuit(canvas, Rect.fromCenter(center: c, width: pipSize, height: pipSize), card.suit, ink);
+        final r = Rect.fromCenter(center: c, width: pipSize, height: pipSize);
+        if (p.dy > 0.55) {
+          canvas.save();
+          canvas.translate(c.dx, c.dy);
+          canvas.rotate(math.pi);
+          canvas.translate(-c.dx, -c.dy);
+          paintSuit(canvas, r, card.suit, ink);
+          canvas.restore();
+        } else {
+          paintSuit(canvas, r, card.suit, ink);
+        }
       }
     }
+
+    // Gloss: a faint diagonal sheen over the upper-left of the card.
+    canvas.save();
+    canvas.clipRRect(body);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment(0.2, 0.1),
+          colors: [Color(0x2EFFFFFF), Color(0x00FFFFFF)],
+        ).createShader(rect),
+    );
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant _FacePainter oldDelegate) => oldDelegate.card != card;
 }
 
-/// Draws the back of a card: deep blue with a gold frame and a diamond lattice.
+/// Draws the back of a card: a white border around royal blue, a fine light-blue diamond lattice,
+/// a thin inner line and a small gold medallion in the middle.
 class _BackPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
-    final body = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(w * 0.09));
+    final rect = Offset.zero & size;
+    final body = RRect.fromRectAndRadius(rect, Radius.circular(w * 0.08));
+    canvas.drawRRect(body, Paint()..color = const Color(0xFFF8F6F0));
     canvas.drawRRect(
-      body,
+      body.deflate(w * 0.006),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(0.8, w * 0.01)
+        ..color = const Color(0xFFBFB6A3),
+    );
+    final field = RRect.fromRectAndRadius(rect.deflate(w * 0.07), Radius.circular(w * 0.05));
+    canvas.drawRRect(
+      field,
       Paint()
         ..shader = const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF2F57B8), Color(0xFF172A6B)],
-        ).createShader(Offset.zero & size),
+          colors: [Color(0xFF3A66D0), Color(0xFF22408F), Color(0xFF162B66)],
+        ).createShader(field.outerRect),
     );
-    final inner = body.deflate(w * 0.08);
-    canvas.drawRRect(
-      inner,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = w * 0.02
-        ..color = const Color(0xFFE2B95A),
-    );
+    canvas.save();
+    canvas.clipRRect(field);
     final lattice = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.012
-      ..color = const Color(0x55E2B95A);
-    canvas.save();
-    canvas.clipRRect(inner);
-    final step = w * 0.16;
+      ..strokeWidth = math.max(0.6, w * 0.011)
+      ..color = const Color(0x667FA8FF);
+    final step = w * 0.11;
     for (var x = -h; x < w + h; x += step) {
       canvas.drawLine(Offset(x, 0), Offset(x + h, h), lattice);
       canvas.drawLine(Offset(x, 0), Offset(x - h, h), lattice);
     }
+    canvas.restore();
+    canvas.drawRRect(
+      field.deflate(w * 0.045),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(0.6, w * 0.012)
+        ..color = const Color(0xCCDDE7FF),
+    );
+    // Medallion.
+    final c = Offset(w / 2, h / 2);
+    canvas.drawCircle(c, w * 0.15, Paint()..color = const Color(0xFF162B66));
+    canvas.drawCircle(
+      c,
+      w * 0.15,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.025
+        ..shader = const LinearGradient(colors: [Color(0xFFFFF0B8), Color(0xFFC8932B)]).createShader(Rect.fromCircle(center: c, radius: w * 0.15)),
+    );
+    paintSuit(canvas, Rect.fromCenter(center: c, width: w * 0.13, height: w * 0.13), 0, const Color(0xFFF5D061));
+    // Gloss.
+    canvas.save();
+    canvas.clipRRect(body);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment(0.2, 0.1),
+          colors: [Color(0x40FFFFFF), Color(0x00FFFFFF)],
+        ).createShader(rect),
+    );
     canvas.restore();
   }
 
@@ -292,7 +382,7 @@ class PlayingCard extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(width * 0.09),
+        borderRadius: BorderRadius.circular(width * 0.08),
         boxShadow: [
           BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: _shadowBlur, offset: const Offset(0, 3)),
           if (highlight) BoxShadow(color: const Color(0xFFFFD166).withValues(alpha: 0.7), blurRadius: 14, spreadRadius: 1),
@@ -303,23 +393,29 @@ class PlayingCard extends StatelessWidget {
   }
 }
 
-/// Deals a card in: it slides from [from] (an offset relative to its final place) and grows into view.
+/// Deals a card in: it is tossed from [from] (an offset from its final place, normally the card shoe) along a
+/// gentle arc, spinning flat as it flies, and settles into place with a small bounce. A shadow under the card
+/// shrinks as it lands, so the toss reads as a card sliding onto the felt.
 class DealIn extends StatefulWidget {
   const DealIn({
     super.key,
     required this.child,
     required this.from,
     this.delay = Duration.zero,
-    this.duration = const Duration(milliseconds: 420),
-    this.spin = 0.9,
+    this.duration = const Duration(milliseconds: 460),
+    this.spin = -0.7,
+    this.restAngle = 0,
   });
   final Widget child;
   final Offset from;
   final Duration delay;
   final Duration duration;
 
-  /// Turns (in radians) the card makes while flying from the dealer.
+  /// Extra turn (radians) the card has when it leaves the shoe; it unwinds to [restAngle] on landing.
   final double spin;
+
+  /// The card's angle once dealt (fanned hands rest at a slight angle).
+  final double restAngle;
 
   @override
   State<DealIn> createState() => _DealInState();
@@ -354,14 +450,22 @@ class _DealInState extends State<DealIn> with SingleTickerProviderStateMixin {
     return AnimatedBuilder(
       animation: _c,
       builder: (context, child) {
-        final t = Curves.easeOutCubic.transform(_c.value);
+        final raw = _c.value;
+        if (raw == 0) return Opacity(opacity: 0, child: child);
+        // Travel eases out; the arc lifts the card above the straight line between the shoe and its place.
+        final t = Curves.easeOutCubic.transform(raw);
+        final arc = -math.sin(t * math.pi) * (widget.from.distance * 0.18);
+        final offset = widget.from * (1 - t) + Offset(0, arc);
+        // Size: small at the shoe, a touch over full size just before landing, then settles (easeOutBack).
+        final scale = 0.5 + 0.5 * Curves.easeOutBack.transform(raw);
+        final angle = widget.restAngle + widget.spin * (1 - t);
         return Opacity(
-          opacity: (_c.value * 3).clamp(0.0, 1.0),
+          opacity: (raw * 4).clamp(0.0, 1.0),
           child: Transform.translate(
-            offset: widget.from * (1 - t),
+            offset: offset,
             child: Transform.rotate(
-              angle: widget.spin * (1 - t),
-              child: Transform.scale(scale: 0.55 + 0.45 * t, child: child),
+              angle: angle,
+              child: Transform.scale(scale: scale, child: child),
             ),
           ),
         );
@@ -371,39 +475,48 @@ class _DealInState extends State<DealIn> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Turns a card over from its back to its face, with a short scale bump for emphasis.
+/// Turns a card over from its back to its face: the card lifts, turns on its vertical axis and drops back.
+/// [delay] staggers several cards so a hand turns over one card after another.
 /// [highlight] lifts the card and adds a gold glow (used for winning cards).
 class FlipCard extends StatefulWidget {
-  const FlipCard({super.key, required this.faceUp, required this.card, required this.width, this.highlight = false});
+  const FlipCard({super.key, required this.faceUp, required this.card, required this.width, this.highlight = false, this.delay = Duration.zero});
   final bool faceUp;
   final Card card;
   final double width;
   final bool highlight;
+  final Duration delay;
 
   @override
   State<FlipCard> createState() => _FlipCardState();
 }
 
 class _FlipCardState extends State<FlipCard> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 420), value: widget.faceUp ? 1 : 0);
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 480), value: widget.faceUp ? 1 : 0);
+  Timer? _wait;
 
   @override
   void didUpdateWidget(covariant FlipCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.faceUp != oldWidget.faceUp) {
+      _wait?.cancel();
       final instant = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
       if (instant) {
         _c.value = widget.faceUp ? 1 : 0;
-      } else if (widget.faceUp) {
+      } else if (!widget.faceUp) {
+        _c.reverse();
+      } else if (widget.delay == Duration.zero) {
         _c.forward();
       } else {
-        _c.reverse();
+        _wait = Timer(widget.delay, () {
+          if (mounted) _c.forward();
+        });
       }
     }
   }
 
   @override
   void dispose() {
+    _wait?.cancel();
     _c.dispose();
     super.dispose();
   }
@@ -420,12 +533,14 @@ class _FlipCardState extends State<FlipCard> with SingleTickerProviderStateMixin
           final v = Curves.easeInOut.transform(_c.value);
           final angle = (1 - v) * math.pi;
           final showFace = angle < math.pi / 2;
-          // A small lift in the middle of the turn makes the flip read as a physical card.
-          final bump = 1 + 0.08 * math.sin(v * math.pi);
+          // The card lifts off the felt during the turn and drops back, so the flip reads as a physical card.
+          final lift = math.sin(v * math.pi);
+          final bump = 1 + 0.12 * lift;
           return Transform(
             alignment: Alignment.center,
             transform: Matrix4.identity()
-              ..setEntry(3, 2, 0.0015)
+              ..setEntry(3, 2, 0.0018)
+              ..translateByDouble(0, -widget.width * 0.18 * lift, 0, 1)
               ..scaleByDouble(bump, bump, 1, 1)
               ..rotateY(showFace ? angle : math.pi - angle),
             child: PlayingCard(card: showFace ? widget.card : null, width: widget.width, highlight: widget.highlight && showFace),

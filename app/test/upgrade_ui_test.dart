@@ -35,6 +35,7 @@ Future<_Rig> _openTable(WidgetTester tester, {int seed = 5, int? startingChips})
   if (startingChips != null) await chips.setBalance(startingChips);
   final controller = PracticeController(chips: chips, random: Random(seed));
   final settings = AppSettings(store)..load();
+  await precacheHall(tester);
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -234,7 +235,7 @@ void main() {
       await tester.pump();
       final target = t.sideShowTarget(you)!;
       expect(find.text('vs ${target.displayName}'), findsOneWidget);
-      await tester.tap(find.text('Side Show'));
+      await tester.tap(find.byKey(const ValueKey('act-sideshow')));
       await tester.pump();
       expect(t.pendingSideShow?.toSeat, target.index);
       // The bot answers within about two seconds.
@@ -274,9 +275,9 @@ void main() {
     rig.controller.debugSync();
     await tester.pump();
     // Seen chaal costs 2 x stake = 20 > 15.
-    expect(find.text('All-in'), findsOneWidget);
-    expect(find.text('Chaal'), findsNothing);
-    await tester.tap(find.text('All-in'));
+    expect(find.byKey(const ValueKey('act-allin')), findsOneWidget);
+    expect(find.byKey(const ValueKey('act-chaal')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('act-allin')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(you.allIn, isTrue);
@@ -294,6 +295,7 @@ void main() {
     final chips = await PracticeChips.load(store);
     final controller = PracticeController(chips: chips, random: Random(2));
     final settings = AppSettings(store)..load();
+    await precacheHall(tester);
     await tester.pumpWidget(
       MaterialApp(
         theme: teenPattiTheme(),
@@ -320,6 +322,7 @@ void main() {
     final chips = await PracticeChips.load(store);
     final controller = PracticeController(chips: chips, random: Random(2));
     final settings = AppSettings(store)..load();
+    await precacheHall(tester);
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(size: Size(915, 412), disableAnimations: true),

@@ -4,7 +4,9 @@ import 'package:teenpatti/core/practice_chips.dart';
 import 'package:teenpatti/game/practice_controller.dart';
 import 'package:teenpatti/main.dart';
 import 'package:teenpatti/settings.dart';
+import 'package:material_ui/material_ui.dart' show Text, ValueKey;
 import 'package:teenpatti/storage.dart';
+import 'package:teenpatti/ui/format.dart';
 
 import 'device_flow_test.dart' show markerKey;
 
@@ -25,7 +27,7 @@ void main() {
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Practice chips  $expected'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('chip-balance'))).data, formatChips(expected!));
     expect(find.text('Practice against 3 bots'), findsOneWidget);
   });
 }

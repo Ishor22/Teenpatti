@@ -24,6 +24,7 @@ Future<PracticeController> _pumpTable(WidgetTester tester, Size size, {int seed 
   final chips = await PracticeChips.load(store);
   final controller = PracticeController(chips: chips, random: Random(seed));
   final settings = AppSettings(store)..load();
+  await precacheHall(tester);
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -51,7 +52,7 @@ void main() {
     testWidgets('table renders without overflow at ${size.width.toInt()}x${size.height.toInt()}', (tester) async {
       await _pumpTable(tester, size);
       expect(tester.takeException(), isNull, reason: 'no overflow or paint errors');
-      expect(find.text('PRACTICE'), findsOneWidget);
+      expect(find.text('TEEN PATTI'), findsOneWidget);
       expect(find.textContaining('POT'), findsWidgets);
       // Five seats: one human and four computer opponents, each with an avatar.
       expect(find.byType(Avatar), findsNWidgets(5));
