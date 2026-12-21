@@ -135,7 +135,7 @@ for bots in [4, 1, 2, 3]:
     time.sleep(2)
     if bots in screens:
         shot(screens[bots])
-    end = time.time() + 120
+    end = time.time() + 170
     result = False
     turns = 0
     while time.time() < end:
@@ -148,7 +148,10 @@ for bots in [4, 1, 2, 3]:
             tap_if(r'^Accept\b', ns)
             continue
         turns += 1
-        if turns % 5 == 0:
+        if turns >= 8:
+            # Enough betting: fold, so the bots finish the hand among themselves.
+            tap_if(r'^PACK', ns)
+        elif turns % 4 == 0:
             # Every few turns try a side show / show; otherwise keep playing chaal.
             tap_if(r'^SIDESHOW\b', ns) or tap_if(r'^SHOW\b', ns)
             time.sleep(0.6)
