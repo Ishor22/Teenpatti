@@ -30,3 +30,4 @@ google-services.json
 key.properties
 upload-keystore*
 *-credentials.txt
+__pycache__/
