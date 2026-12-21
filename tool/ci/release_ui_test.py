@@ -137,6 +137,7 @@ for bots in [4, 1, 2, 3]:
         shot(screens[bots])
     end = time.time() + 120
     result = False
+    turns = 0
     while time.time() < end:
         ns = nodes()
         if find(r'Next round', ns):
@@ -146,10 +147,14 @@ for bots in [4, 1, 2, 3]:
             shot('05_side_show_prompt')
             tap_if(r'^Accept\b', ns)
             continue
-        tap_if(r'^SIDESHOW\b', ns) or tap_if(r'^SHOW\b', ns)
-        time.sleep(0.4)
-        tap_if(r'^CHAAL\b', nodes())
-        time.sleep(1)
+        turns += 1
+        if turns % 5 == 0:
+            # Every few turns try a side show / show; otherwise keep playing chaal.
+            tap_if(r'^SIDESHOW\b', ns) or tap_if(r'^SHOW\b', ns)
+            time.sleep(0.6)
+        else:
+            tap_if(r'^CHAAL\b', ns) or tap_if(r'^ALL-IN\b', ns)
+        time.sleep(1.2)
     if not result:
         shot(f'debug_stuck_{bots}')
         print('     visible at failure:', [l for l, _ in nodes() if l][:50])
