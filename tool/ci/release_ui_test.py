@@ -86,6 +86,7 @@ def ok(msg):
     print('OK  ', msg)
 
 
+adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed', check=False)
 launch()
 size = adb('shell', 'wm', 'size')
 time.sleep(3)
@@ -95,7 +96,7 @@ with open(f'{OUT}/01_home.png', 'rb') as f:
     w, h = struct.unpack('>II', f.read()[16:24])
 assert w > h, f'not landscape: {w}x{h}'
 ok(f'start-up and landscape ({w}x{h}, {size.strip()})')
-assert find(r'Practice against 4 bots'), 'default should be 4 bots'
+wait_for(r'Practice against 4 bots', 15)  # default is 4 bots
 assert chips_on_home() == '5,000'
 ok('fresh install: 4 bots selected, 5000 practice chips')
 
