@@ -115,6 +115,7 @@ for bots in [4, 1, 2, 3]:
             break
         except SystemExit as e:
             shot(f'debug_after_play_tap_{bots}_{attempt}')
+            subprocess.run(f'convert {OUT}/debug_after_play_tap_{bots}_{attempt}.png -resize 640x -quality 60 /tmp/dbg.jpg && echo SCREENSHOT_B64_BEGIN && base64 -w0 /tmp/dbg.jpg && echo && echo SCREENSHOT_B64_END', shell=True)
             if attempt == 2:
                 raise
             print('     the table did not open after the first tap; tapping again:', str(e)[:80])
