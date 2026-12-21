@@ -34,4 +34,4 @@ The game collects no personal data. Privacy policy: https://teenpatti-download.v
 
 **Assets:** `icon-512.png` (512×512), `feature-graphic-1024x500.png`. Phone screenshots: take from the real app (landscape, 1920×1080 or similar). Use the emulator screenshots from the CI run (`device-results` artifact) or screenshots from your own phone. Do not upload mock-ups.
 
-**Contact details (required, public):** email: NEEDS YOUR DECISION (not set; see README) · website: https://teenpatti-download.vercel.app
+**Contact details (required, public):** email: ishwarchhetri2055@gmail.com · website: https://teenpatti-download.vercel.app

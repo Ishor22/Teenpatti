@@ -174,7 +174,7 @@ class AboutScreen extends StatelessWidget {
                 style: TextStyle(fontSize: 16),
               ),
               SizedBox(height: 14),
-              Text('Report bugs: github.com/Ishor22/Teenpatti/issues', style: TextStyle(color: TpColors.gold)),
+              Text('Support: ishwarchhetri2055@gmail.com', style: TextStyle(color: TpColors.gold)),
             ],
           ),
         ),
