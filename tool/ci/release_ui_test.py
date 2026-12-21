@@ -29,7 +29,7 @@ def nodes():
                 label = ' '.join(x for x in (n.get('text'), n.get('content-desc')) if x)
                 found.append((label, n.get('bounds')))
             return found
-        time.sleep(1)
+        time.sleep(3)
     raise SystemExit('uiautomator dump failed')
 
 
@@ -157,7 +157,7 @@ for bots in [4, 1, 2, 3]:
             time.sleep(0.6)
         else:
             tap_if(r'^CHAAL\b', ns) or tap_if(r'^ALL-IN\b', ns)
-        time.sleep(1.2)
+        time.sleep(2.5)
     if not result:
         shot(f'debug_stuck_{bots}')
         print('     visible at failure:', [l for l, _ in nodes() if l][:50])

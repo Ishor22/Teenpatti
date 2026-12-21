@@ -16,6 +16,7 @@ adb uninstall "$pkg" >/dev/null 2>&1 || true
 adb install "$apk"
 adb shell dumpsys package "$pkg" | grep -E "versionCode|versionName|targetSdk" | head -3
 adb logcat -c
+trap 'adb logcat -d > "$out/logcat-release-apk.txt" 2>/dev/null || true; adb shell dumpsys meminfo "$pkg" 2>/dev/null | head -30 > "$out/meminfo.txt" || true' EXIT
 python3 -I "$GITHUB_WORKSPACE/tool/ci/release_ui_test.py" "$out"
 adb logcat -d > "$out/logcat-release-apk.txt"
 if grep -E "FATAL EXCEPTION|ANR in $pkg" "$out/logcat-release-apk.txt"; then echo "Crash or ANR in the release APK"; exit 1; fi
