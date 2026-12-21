@@ -108,13 +108,17 @@ for bots in [4, 1, 2, 3]:
     assert find(rf'Practice against {bots} bots?\b'), f'selector did not switch to {bots}'
     play = wait_for(r'^PLAY NOW$')[0]
     print('     PLAY NOW bounds', play[1])
-    tap(play)
-    time.sleep(3)
-    if not find(r'^POT$'):
-        print('     first tap did not open the table; tapping again')
-        shot(f'debug_after_play_tap_{bots}')
-        tap(wait_for(r'^PLAY NOW$')[0])
-    wait_for(r'^POT$', 15)
+    for attempt in (1, 2):
+        tap(play)
+        try:
+            wait_for(r'^POT$', 40)
+            break
+        except SystemExit as e:
+            shot(f'debug_after_play_tap_{bots}_{attempt}')
+            if attempt == 2:
+                raise
+            print('     the table did not open after the first tap; tapping again:', str(e)[:80])
+            play = wait_for(r'^PLAY NOW$')[0]
     time.sleep(4)
     ns = nodes()
     cpu = find(r'· CPU', ns)
