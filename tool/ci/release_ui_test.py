@@ -149,6 +149,9 @@ for bots in [4, 1, 2, 3]:
         time.sleep(0.4)
         tap_if(r'^CHAAL\b', nodes())
         time.sleep(1)
+    if not result:
+        shot(f'debug_stuck_{bots}')
+        print('     visible at failure:', [l for l, _ in nodes() if l][:50])
     assert result, f'{bots} bot(s): hand did not reach the result panel'
     shot(f'06_result_{bots + 1}_players')
     ok(f'{bots} bot(s): hand played to the result panel')
