@@ -191,6 +191,7 @@ jobs:
       - run: flutter pub get
         working-directory: app
       - name: Emulator tests (16:9 phone, API 36)
+        timeout-minutes: 35
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
