@@ -41,9 +41,14 @@ def find(pattern, ns=None):
 def wait_for(pattern, timeout=20):
     end = time.time() + timeout
     while time.time() < end:
-        hits = find(pattern)
+        ns = nodes()
+        hits = find(pattern, ns)
         if hits:
             return hits
+        # System "Viewing full screen" hint (immersive mode): dismiss it.
+        got = [n for n in ns if n[0] == 'Got it']
+        if got:
+            tap(got[0])
         time.sleep(1)
     labels = [label for label, _ in nodes() if label]
     raise SystemExit(f'Timed out waiting for {pattern!r}. Visible: {labels[:60]}')
