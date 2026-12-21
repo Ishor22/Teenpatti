@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Card, Table;
 
@@ -6,7 +7,6 @@ import '../core/cards.dart';
 import '../core/practice_chips.dart';
 import '../game/practice_controller.dart';
 import '../settings.dart';
-import 'coming_soon.dart';
 import 'format.dart';
 import 'playing_card.dart';
 import 'settings_screen.dart';
@@ -57,11 +57,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) await _load();
   }
 
-  void _soon(String feature) {
-    widget.settings.play(Sfx.tap);
-    unawaited(showComingSoon(context, feature));
-  }
-
   Future<void> _openSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute(
@@ -84,7 +79,6 @@ class _HomeScreenState extends State<HomeScreen> {
               builder: (context, c) {
                 // One unit for every size, limited by height and by width, so the lobby fits any landscape screen.
                 final u = c.maxHeight < c.maxWidth / 2.32 ? c.maxHeight : c.maxWidth / 2.32;
-                final gap = u * 0.035;
                 return Padding(
                   padding: EdgeInsets.fromLTRB(c.maxWidth * 0.025, u * 0.025, c.maxWidth * 0.025, u * 0.025),
                   child: Column(
@@ -92,24 +86,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       SizedBox(height: u * 0.15, child: _topBar(u, balance)),
                       Expanded(
                         child: Center(
-                          child: SizedBox(
-                            height: u * 0.6,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _ModeCard(
-                                  width: u * 0.36,
-                                  title: 'MUFLIS /\nAK47',
-                                  subtitle: 'Variations',
-                                  detail: 'Boot 200+',
-                                  icon: Icons.style_rounded,
-                                  colors: const [Color(0xFF4A3A9A), Color(0xFF1F1650)],
-                                  onTap: () => _soon('Muflis / AK47'),
-                                ),
-                                SizedBox(width: gap),
-                                _ClassicCard(
-                                  u: u,
+                          // Classic Teen Patti is the one playable mode, so it gets the whole stage.
+                          child: LayoutBuilder(
+                            builder: (context, box) {
+                              final cu = math.min(box.maxWidth * 0.78, box.maxHeight / 0.6 * 0.94);
+                              return SizedBox(
+                                height: cu * 0.6,
+                                child: _ClassicCard(
+                                  u: cu,
                                   setup: _setup,
                                   onBots: (bots) {
                                     widget.settings.play(Sfx.tap);
@@ -118,32 +102,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                   },
                                   onPlay: _play,
                                 ),
-                                SizedBox(width: gap),
-                                _ModeCard(
-                                  width: u * 0.36,
-                                  title: 'HIGH ROLLER\nTOURNAMENT',
-                                  subtitle: 'Tournament',
-                                  detail: 'Entry 10K chips',
-                                  icon: Icons.emoji_events_rounded,
-                                  colors: const [Color(0xFF1B8A5C), Color(0xFF0B3A27)],
-                                  onTap: () => _soon('High Roller Tournament'),
-                                ),
-                                SizedBox(width: gap),
-                                _ModeCard(
-                                  width: u * 0.36,
-                                  title: 'PRIVATE\nTABLE',
-                                  subtitle: 'Play with friends',
-                                  detail: 'Create / Join',
-                                  icon: Icons.vpn_key_rounded,
-                                  colors: const [Color(0xFF8C1F3A), Color(0xFF3A0C1C)],
-                                  onTap: () => _soon('Private Table'),
-                                ),
-                              ],
-                            ),
+                              );
+                            },
                           ),
                         ),
                       ),
-                      SizedBox(height: u * 0.19, child: _dock(u)),
                     ],
                   ),
                 );
@@ -197,32 +160,7 @@ class _HomeScreenState extends State<HomeScreen> {
         SizedBox(width: u * 0.015),
         _RoundIcon(icon: Icons.info_outline_rounded, tooltip: 'About', size: h * 0.72, onTap: () => Navigator.of(context).pushNamed('/about')),
         SizedBox(width: u * 0.015),
-        _RoundIcon(icon: Icons.group_rounded, tooltip: 'Friends', size: h * 0.72, locked: true, onTap: () => _soon('Friends')),
-        SizedBox(width: u * 0.015),
         _RoundIcon(icon: Icons.settings_rounded, tooltip: 'Settings', size: h * 0.72, onTap: _openSettings),
-      ],
-    );
-  }
-
-  Widget _dock(double u) {
-    const items = <(String, IconData)>[
-      ('CHEST', Icons.redeem_rounded),
-      ('CHALLENGES', Icons.track_changes_rounded),
-      ('LEADERBOARDS', Icons.leaderboard_rounded),
-      ('FACEBOOK', Icons.facebook_rounded),
-      ('VOICE ROOM', Icons.headset_mic_rounded),
-      ('DAILY REWARDS', Icons.card_giftcard_rounded),
-      ('JOIN US', Icons.groups_rounded),
-    ];
-    String title(String s) => s.split(' ').map((w) => w[0] + w.substring(1).toLowerCase()).join(' ');
-    return Row(
-      children: [
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) SizedBox(width: u * 0.02),
-          Expanded(
-            child: _DockTile(label: items[i].$1, icon: items[i].$2, height: u * 0.19, onTap: () => _soon(title(items[i].$1))),
-          ),
-        ],
       ],
     );
   }
@@ -303,12 +241,11 @@ class _Pill extends StatelessWidget {
 
 /// A round gold-rimmed icon button. Locked buttons show a small padlock.
 class _RoundIcon extends StatelessWidget {
-  const _RoundIcon({required this.icon, required this.tooltip, required this.size, required this.onTap, this.locked = false});
+  const _RoundIcon({required this.icon, required this.tooltip, required this.size, required this.onTap});
   final IconData icon;
   final String tooltip;
   final double size;
   final VoidCallback onTap;
-  final bool locked;
 
   @override
   Widget build(BuildContext context) {
@@ -333,120 +270,6 @@ class _RoundIcon extends StatelessWidget {
                   child: Center(
                     child: Icon(icon, color: TpColors.goldBright, size: size * 0.55),
                   ),
-                ),
-                if (locked)
-                  Positioned(
-                    right: -size * 0.1,
-                    bottom: -size * 0.1,
-                    child: Icon(Icons.lock_rounded, color: TpColors.goldBright, size: size * 0.38),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A "COMING SOON" ribbon with a padlock.
-class _SoonRibbon extends StatelessWidget {
-  const _SoonRibbon({required this.size});
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: size * 0.6, vertical: size * 0.2),
-      decoration: BoxDecoration(
-        color: const Color(0xDD1C0714),
-        borderRadius: BorderRadius.circular(size),
-        border: Border.all(color: TpColors.goldDeep),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.lock_rounded, color: TpColors.goldBright, size: size * 1.1),
-          SizedBox(width: size * 0.3),
-          Text(
-            'COMING SOON',
-            style: TextStyle(color: TpColors.goldBright, fontWeight: FontWeight.w900, fontSize: size, letterSpacing: 0.8),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A side mode card: title, icon, details and a Coming soon ribbon.
-class _ModeCard extends StatelessWidget {
-  const _ModeCard({
-    required this.width,
-    required this.title,
-    required this.subtitle,
-    required this.detail,
-    required this.icon,
-    required this.colors,
-    required this.onTap,
-  });
-  final double width;
-  final String title;
-  final String subtitle;
-  final String detail;
-  final IconData icon;
-  final List<Color> colors;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: '${title.replaceAll('\n', ' ')}, coming soon',
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          width: width,
-          child: GoldFrame(
-            radius: width * 0.09,
-            thickness: 2.2,
-            fill: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors),
-            padding: EdgeInsets.symmetric(horizontal: width * 0.06, vertical: width * 0.07),
-            child: Column(
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(title, textAlign: TextAlign.center, style: tpDisplay(width * 0.12, spacing: 0.5)),
-                ),
-                Expanded(
-                  child: Center(
-                    child: Icon(
-                      icon,
-                      size: width * 0.4,
-                      color: TpColors.goldBright,
-                      shadows: const [Shadow(blurRadius: 12, color: Colors.black54)],
-                    ),
-                  ),
-                ),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    subtitle.toUpperCase(),
-                    style: TextStyle(color: TpColors.goldBright, fontWeight: FontWeight.w900, fontSize: width * 0.085),
-                  ),
-                ),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    detail,
-                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: width * 0.08),
-                  ),
-                ),
-                SizedBox(height: width * 0.05),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: _SoonRibbon(size: width * 0.06),
                 ),
               ],
             ),
@@ -671,70 +494,6 @@ class _BotChoice extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A bottom-dock tile: icon, label and a padlock, for features that are coming later.
-class _DockTile extends StatelessWidget {
-  const _DockTile({required this.label, required this.icon, required this.height, required this.onTap});
-  final String label;
-  final IconData icon;
-  final double height;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: '$label, coming soon',
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: GoldFrame(
-          radius: height * 0.16,
-          thickness: 1.4,
-          fill: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF5A1838), Color(0xFF2A0C1E)]),
-          padding: EdgeInsets.symmetric(horizontal: height * 0.06, vertical: height * 0.06),
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    icon,
-                    color: TpColors.goldBright,
-                    size: height * 0.38,
-                    shadows: const [Shadow(blurRadius: 8, color: Colors.black54)],
-                  ),
-                  SizedBox(height: height * 0.04),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label,
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: height * 0.13, letterSpacing: 0.3),
-                    ),
-                  ),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'Coming soon',
-                      style: TextStyle(color: TpColors.muted, fontWeight: FontWeight.w700, fontSize: height * 0.1),
-                    ),
-                  ),
-                ],
-              ),
-              Positioned(
-                top: 0,
-                right: 0,
-                child: Icon(Icons.lock_rounded, color: TpColors.goldBright, size: height * 0.16),
-              ),
-            ],
           ),
         ),
       ),

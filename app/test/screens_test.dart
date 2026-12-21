@@ -60,26 +60,11 @@ void main() {
         final rect = tester.getRect(f);
         expect(screen.contains(rect.topLeft) && screen.contains(rect.bottomRight), isTrue, reason: '$f is fully visible');
       }
-      // Features that need internet are shown as Coming soon and only explain that.
-      for (final label in [
-        'MUFLIS /\nAK47',
-        'HIGH ROLLER\nTOURNAMENT',
-        'PRIVATE\nTABLE',
-        'LEADERBOARDS',
-        'FACEBOOK',
-        'VOICE ROOM',
-        'DAILY REWARDS',
-      ]) {
-        expect(find.text(label), findsOneWidget, reason: label);
+      // Unfinished features are not shown at all: no Coming soon tiles, no online or social options.
+      for (final text in ['COMING SOON', 'LEADERBOARDS', 'FACEBOOK', 'VOICE ROOM', 'DAILY REWARDS', 'PRIVATE\nTABLE', 'JOIN US']) {
+        expect(find.text(text), findsNothing, reason: text);
       }
-      expect(find.text('COMING SOON'), findsNWidgets(3));
-      await tester.tap(find.text('LEADERBOARDS'));
-      await tester.pumpAndSettle();
-      expect(find.text('Leaderboards'), findsOneWidget, reason: 'dialog title');
-      expect(find.textContaining('Coming soon.'), findsOneWidget);
-      await tester.tap(find.text('OK'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Coming soon.'), findsNothing);
+      expect(find.byTooltip('Friends'), findsNothing);
       // Nothing else happens: still on the lobby.
       expect(find.text('PLAY NOW'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());

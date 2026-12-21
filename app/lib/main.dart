@@ -61,7 +61,7 @@ class _TeenPattiAppState extends State<TeenPattiApp> with WidgetsBindingObserver
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Teen Patti',
+      title: 'Teen Patti Offline',
       debugShowCheckedModeBanner: false,
       theme: teenPattiTheme(),
       routes: {'/how-to-play': (_) => const HowToPlayScreen(), '/about': (_) => const AboutScreen()},

@@ -10,7 +10,6 @@ import '../settings.dart';
 import 'playing_card.dart';
 import 'settings_screen.dart';
 import 'table_metrics.dart';
-import 'coming_soon.dart';
 import 'format.dart';
 import 'table_painters.dart';
 import 'theme.dart';
@@ -389,14 +388,6 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
             child: _HudPill(table: c.table, height: m.topBarHeight * 0.66),
           ),
           const Spacer(),
-          _IconButton(
-            icon: Icons.chat_bubble_rounded,
-            size: iconSize,
-            tooltip: 'Chat',
-            locked: true,
-            onTap: () => showComingSoon(context, 'Table chat'),
-          ),
-          _IconButton(icon: Icons.mic_rounded, size: iconSize, tooltip: 'Voice', locked: true, onTap: () => showComingSoon(context, 'Voice chat')),
           _IconButton(
             icon: Icons.help_outline_rounded,
             size: iconSize,
@@ -898,12 +889,11 @@ class _Overlay extends StatelessWidget {
 }
 
 class _IconButton extends StatelessWidget {
-  const _IconButton({required this.icon, required this.size, required this.tooltip, required this.onTap, this.locked = false});
+  const _IconButton({required this.icon, required this.size, required this.tooltip, required this.onTap});
   final IconData icon;
   final double size;
   final String tooltip;
   final VoidCallback onTap;
-  final bool locked;
 
   @override
   Widget build(BuildContext context) {
@@ -924,15 +914,7 @@ class _IconButton extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           alignment: Alignment.center,
-          children: [
-            Icon(icon, color: locked ? TpColors.muted : TpColors.goldBright, size: size * 0.8),
-            if (locked)
-              Positioned(
-                right: -size * 0.08,
-                bottom: -size * 0.08,
-                child: Icon(Icons.lock_rounded, color: TpColors.goldBright, size: size * 0.42),
-              ),
-          ],
+          children: [Icon(icon, color: TpColors.goldBright, size: size * 0.8)],
         ),
       ),
     );

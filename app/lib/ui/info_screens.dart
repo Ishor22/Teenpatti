@@ -157,7 +157,7 @@ class AboutScreen extends StatelessWidget {
                 style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: TpColors.gold),
               ),
               SizedBox(height: 2),
-              Text('Version 1.0.0 (test build)', style: TextStyle(color: TpColors.muted)),
+              Text('Version 1.0.0', style: TextStyle(color: TpColors.muted)),
               SizedBox(height: 14),
               Text(
                 'An original three-card game. Version 1.0 plays fully offline against one to four computer opponents.',
