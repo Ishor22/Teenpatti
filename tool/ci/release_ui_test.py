@@ -105,7 +105,14 @@ for bots in [4, 1, 2, 3]:
     tap(wait_for(rf'^{bots} Bots?\b')[0])
     time.sleep(1)
     assert find(rf'Practice against {bots} bots?\b'), f'selector did not switch to {bots}'
-    tap(wait_for(r'^PLAY NOW$')[0])
+    play = wait_for(r'^PLAY NOW$')[0]
+    print('     PLAY NOW bounds', play[1])
+    tap(play)
+    time.sleep(3)
+    if not find(r'^POT$'):
+        print('     first tap did not open the table; tapping again')
+        shot(f'debug_after_play_tap_{bots}')
+        tap(wait_for(r'^PLAY NOW$')[0])
     wait_for(r'^POT$', 15)
     time.sleep(4)
     ns = nodes()
