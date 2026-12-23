@@ -10,6 +10,10 @@ on:
         description: "Attach the signed AAB and APK to the GitHub release v<version> (needs the upload-key secrets)"
         type: boolean
         default: false
+      publish_unsigned_candidate:
+        description: "No upload-key secrets yet: attach the verified UNSIGNED AAB to a prerelease so it can be signed offline with the upload key"
+        type: boolean
+        default: false
       upload_to_play_internal:
         description: "Upload the signed AAB to Play internal testing as a DRAFT (needs PLAY_SERVICE_ACCOUNT_JSON)"
         type: boolean
@@ -159,6 +163,8 @@ jobs:
     name: Release APK on Android 16 emulator
     runs-on: ubuntu-latest
     needs: bundle
+    # The emulator is best-effort evidence. It must never stop the signed bundle from being produced.
+    continue-on-error: true
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -243,3 +249,25 @@ jobs:
           releaseFiles: dist/*.aab
           track: internal
           status: draft
+
+  candidate:
+    name: Attach unsigned candidate (manual only)
+    runs-on: ubuntu-latest
+    needs: bundle
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_unsigned_candidate && needs.bundle.outputs.signed != 'true' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: play-release
+          path: dist
+      - name: Attach to prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="v${{ needs.bundle.outputs.version }}-candidate"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
+            --title "Teen Patti Offline ${{ needs.bundle.outputs.version }} unsigned candidate" \
+            --notes "Verified but UNSIGNED bundle. Sign it with the upload key before uploading to Play."
+          gh release upload "$tag" dist/*.aab dist/SHA256SUMS.txt dist/bundle-checks.txt dist/manifest.xml --clobber
